@@ -1,6 +1,6 @@
 # Black Browser
 
-The simplest possible web browser: one window with tabs, an address bar, and back, forward and reload.
+The simplest possible web browser: windows with tabs, an address bar, and back, forward and reload.
 It uses [Electron](https://www.electronjs.org/), so pages are drawn by Chromium, the engine behind Chrome.
 
 ## Run
@@ -18,6 +18,7 @@ It starts empty. Type a web address, such as `example.com`, and press Enter. The
 
 | Shortcut (Ctrl on Windows and Linux) | Action |
 | --- | --- |
+| Cmd+N | New window |
 | Cmd+T | New tab |
 | Cmd+W | Close tab |
 | Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
@@ -30,6 +31,6 @@ Sites can't use the camera, microphone, location or notifications.
 
 ## Files
 
-- `main.js`: the window, navigation and menu
+- `main.js`: the windows, navigation and menu
 - `bar.html`, `bar.js`: the tabs and address bar
 - `preload.js`: the link between the two

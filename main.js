@@ -11,12 +11,14 @@ function toURL(text) {
   return (local ? 'http://' : 'https://') + text;
 }
 
-function start() {
-  // Electron grants camera, location, etc. to every site unless told otherwise.
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'fullscreen'));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+const windows = new Map(); // Each open window to the actions its bar and the menu can use
+const focused = () => windows.get(BaseWindow.getFocusedWindow());
 
-  const win = new BaseWindow({ width: 1200, height: 800, minWidth: 400, minHeight: 300, title: 'Black Browser', backgroundColor: '#000000' });
+function openWindow() {
+  // Place it a little below and to the right of the current window, so both can be seen.
+  const from = BaseWindow.getFocusedWindow()?.getBounds();
+  const place = from && { x: from.x + 30, y: from.y + 30 };
+  const win = new BaseWindow({ ...place, width: 1200, height: 800, minWidth: 400, minHeight: 300, title: 'Black Browser', backgroundColor: '#000000' });
   const bar = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js') } });
   win.contentView.addChildView(bar);
 
@@ -105,7 +107,6 @@ function start() {
     return tab;
   };
 
-  const step = (by) => selectTab(tabs[(tabs.indexOf(active) + by + tabs.length) % tabs.length]);
   const find = (id) => tabs.find((tab) => tab.id === id);
 
   const actions = {
@@ -119,35 +120,57 @@ function start() {
     reload: () => active.page.reload(),
     newTab: () => selectTab(newTab()),
     selectTab: (id) => { if (find(id)) selectTab(find(id)); },
-    closeTab: (id) => { if (find(id)) closeTab(find(id)); },
+    closeTab: (id = active.id) => { if (find(id)) closeTab(find(id)); },
+    stepTab: (by) => selectTab(tabs[(tabs.indexOf(active) + by + tabs.length) % tabs.length]),
+    focusAddress,
   };
-  ipcMain.on('action', (event, name, value) => {
-    if (event.sender === bar.webContents && Object.hasOwn(actions, name)) actions[name](value);
-  });
+  windows.set(win, { bar: bar.webContents, actions });
 
   win.on('resize', layout);
+  win.on('closed', () => {
+    windows.delete(win);
+    // Pages outlive their window, and could keep playing sound, unless they are closed too.
+    for (const { page } of tabs) if (!page.isDestroyed()) page.close();
+    bar.webContents.close();
+  });
+
+  layout();
+  bar.webContents.loadFile('bar.html').then(actions.newTab);
+}
+
+function start() {
+  // Electron grants camera, location, etc. to every site unless told otherwise.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'fullscreen'));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
+  ipcMain.on('action', (event, name, value) => {
+    for (const { bar, actions } of windows.values()) {
+      if (event.sender === bar && Object.hasOwn(actions, name)) actions[name](value);
+    }
+  });
 
   const mac = process.platform === 'darwin';
+  const item = (label, accelerator, name, value) => ({ label, accelerator, click: () => focused()?.actions[name](value) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: 'appMenu' }] : []),
-    { label: 'Tab', submenu: [
-      { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => actions.newTab() },
-      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => closeTab(active) },
-      { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => step(1) },
-      { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => step(-1) },
+    { label: 'File', submenu: [
+      { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: openWindow },
+      item('New Tab', 'CmdOrCtrl+T', 'newTab'),
+      item('Close Tab', 'CmdOrCtrl+W', 'closeTab'),
+      item('Next Tab', 'Ctrl+Tab', 'stepTab', 1),
+      item('Previous Tab', 'Ctrl+Shift+Tab', 'stepTab', -1),
     ] },
     { role: 'editMenu' },
     { label: 'Go', submenu: [
-      { label: 'Address Bar', accelerator: 'CmdOrCtrl+L', click: focusAddress },
-      { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => actions.reload() },
-      { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => actions.back() },
-      { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => actions.forward() },
+      item('Address Bar', 'CmdOrCtrl+L', 'focusAddress'),
+      item('Reload', 'CmdOrCtrl+R', 'reload'),
+      item('Back', 'CmdOrCtrl+[', 'back'),
+      item('Forward', 'CmdOrCtrl+]', 'forward'),
     ] },
     ...(mac ? [{ role: 'windowMenu' }] : []), // Elsewhere this menu would take Ctrl+W to close the window
   ]));
 
-  layout();
-  bar.webContents.loadFile('bar.html').then(actions.newTab);
+  openWindow();
 }
 
 app.whenReady().then(start);
