@@ -18,6 +18,8 @@
   button:hover:enabled { background: #222; }
   button:disabled { color: #555; }
   input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid #333; border-radius: 8px; background: #111; color: inherit; font: inherit; }
+  #copy { width: auto; padding: 0 12px; background: #222; font: inherit; white-space: nowrap; }
+  #copy:hover:enabled { background: #333; }
   :focus-visible { outline: 2px solid #888; outline-offset: -1px; }
   #error { margin: 96px 24px; text-align: center; }
 </style>
@@ -32,6 +34,7 @@
   <button type="button" id="forward" aria-label="Forward" title="Forward" disabled>→</button>
   <button type="button" id="reload" aria-label="Reload" title="Reload">⟳</button>
   <input id="address" aria-label="Address" placeholder="Enter a web address" spellcheck="false" autocomplete="off">
+  <button type="button" id="copy" aria-live="polite" title="Copy what this tab shows as text, to paste into an AI chat" disabled>Copy for AI</button>
 </form>
 <p id="error" role="alert"></p>
 <script src="bar.js"></script>

@@ -1,4 +1,4 @@
-const { app, BaseWindow, WebContentsView, Menu, ipcMain, session } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, clipboard, ipcMain, session } = require('electron');
 const path = require('node:path');
 
 const BAR_HEIGHT = 84; // Tabs (36) and address bar (48), as in bar.html
@@ -9,6 +9,31 @@ function toURL(text) {
   if (/^https?:\/\//i.test(text)) return text;
   const local = /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i.test(text);
   return (local ? 'http://' : 'https://') + text;
+}
+
+// Describe a tab as plain text, so it can be pasted into an AI chat instead of a screenshot.
+async function describe(tab) {
+  const intro = "This is what I'm looking at in my web browser, described as text.";
+  if (tab.error) return `${intro}\n\nAddress: ${tab.url.split(/[?#]/)[0]}\n${tab.error}`;
+  const info = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The page did not answer')), 3000);
+    tab.page.ipc.removeAllListeners('described');
+    tab.page.ipc.once('described', (_e, result) => { clearTimeout(timer); resolve(result); });
+    tab.page.send('describe');
+  });
+  const { title, url, scroll, selected, screen } = info;
+  return [
+    `${intro} Links are in [brackets].`,
+    '',
+    `Page: ${title || 'Untitled'}`,
+    `Address: ${url}`,
+    scroll !== null && `Scrolled: ${scroll}% of the way down`,
+    tab.clicked && `Last click: ${tab.clicked.what}${tab.clicked.url === url ? '' : ` (on ${tab.clicked.url})`}`,
+    selected ? `Selected text: "${selected}"` : null,
+    '',
+    'On screen:',
+    screen || '(no text)',
+  ].filter((line) => typeof line === 'string').join('\n');
 }
 
 const windows = new Map(); // Each open window to the actions its bar and the menu can use
@@ -22,7 +47,7 @@ function openWindow() {
   const bar = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js') } });
   win.contentView.addChildView(bar);
 
-  const tabs = []; // Each is { id, view, page, url, error, fullscreen }
+  const tabs = []; // Each is { id, view, page, url, error, fullscreen, clicked }
   let active;
   let nextId = 1;
 
@@ -72,9 +97,10 @@ function openWindow() {
   };
 
   const newTab = () => {
-    const view = new WebContentsView(); // The web page. It gets no access to the app or the computer.
+    // The web page. It gets no access to the app or the computer; describe.js runs out of its reach.
+    const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'describe.js') } });
     const page = view.webContents;
-    const tab = { id: nextId++, view, page, url: '', error: '', fullscreen: false };
+    const tab = { id: nextId++, view, page, url: '', error: '', fullscreen: false, clicked: null };
     view.setVisible(false); // Nothing to show until an address is opened
     win.contentView.addChildView(view);
     tabs.push(tab);
@@ -83,6 +109,7 @@ function openWindow() {
     page.on('enter-html-full-screen', () => { tab.fullscreen = true; layout(); });
     page.on('leave-html-full-screen', () => { tab.fullscreen = false; layout(); });
     page.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) tab.error = ''; });
+    page.ipc.on('clicked', (_e, click) => { tab.clicked = click; });
     page.on('did-navigate', navigated);
     page.on('did-navigate-in-page', navigated);
     page.on('page-title-updated', update);
@@ -112,6 +139,7 @@ function openWindow() {
   const actions = {
     go: (text) => {
       if (!String(text).trim()) return;
+      active.clicked = null; // It has nothing to do with the new address
       load(active, toURL(String(text)));
       active.page.focus();
     },
@@ -123,6 +151,16 @@ function openWindow() {
     closeTab: (id = active.id) => { if (find(id)) closeTab(find(id)); },
     stepTab: (by) => selectTab(tabs[(tabs.indexOf(active) + by + tabs.length) % tabs.length]),
     focusAddress,
+    copy: async () => {
+      if (!active.url) return;
+      let result = "Couldn't copy";
+      try {
+        const text = await describe(active);
+        await clipboard.writeText(text);
+        result = `Copied, about ${Math.ceil(text.length / 40) * 10} tokens`; // About 4 characters each
+      } catch {} // The page is stuck or was closed
+      if (!win.isDestroyed()) bar.webContents.send('copied', result);
+    },
   };
   windows.set(win, { bar: bar.webContents, actions });
 
@@ -157,6 +195,7 @@ function start() {
       { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: openWindow },
       item('New Tab', 'CmdOrCtrl+T', 'newTab'),
       item('Close Tab', 'CmdOrCtrl+W', 'closeTab'),
+      item('Copy Page for AI', 'CmdOrCtrl+Shift+C', 'copy'),
       item('Next Tab', 'Ctrl+Tab', 'stepTab', 1),
       item('Previous Tab', 'Ctrl+Shift+Tab', 'stepTab', -1),
     ] },

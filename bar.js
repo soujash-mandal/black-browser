@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 for (const name of ['back', 'forward', 'reload']) $(name).onclick = () => browser.action(name);
+$('copy').onclick = () => browser.action('copy');
 $('new').onclick = () => browser.action('newTab');
 
 $('form').onsubmit = (event) => {
@@ -47,6 +48,13 @@ function showTabs(tabs, active) {
   }
 }
 
+let timer;
+browser.onCopied((result) => {
+  $('copy').textContent = result;
+  clearTimeout(timer);
+  timer = setTimeout(() => { $('copy').textContent = 'Copy for AI'; }, 2500);
+});
+
 browser.onFocus(() => { $('address').focus(); $('address').select(); });
 browser.onState(({ tabs, active, url, error, back, forward }) => {
   showTabs(tabs, active);
@@ -58,5 +66,6 @@ browser.onState(({ tabs, active, url, error, back, forward }) => {
   shownUrl = url;
   $('back').disabled = !back;
   $('forward').disabled = !forward;
+  $('copy').disabled = !url;
   $('error').textContent = error;
 });
