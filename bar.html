@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Black Browser</title>
+<style>
+  body { margin: 0; background: #000; color: #eee; font: 14px system-ui, sans-serif; }
+  form { display: flex; gap: 6px; height: 48px; padding: 8px; box-sizing: border-box; }
+  button { width: 32px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 18px; }
+  button:hover:enabled { background: #222; }
+  button:disabled { color: #555; }
+  input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid #333; border-radius: 8px; background: #111; color: inherit; font: inherit; }
+  :focus-visible { outline: 2px solid #888; outline-offset: -1px; }
+  #error { margin: 96px 24px; text-align: center; }
+</style>
+</head>
+<body>
+<form id="form">
+  <button type="button" id="back" aria-label="Back" title="Back" disabled>←</button>
+  <button type="button" id="forward" aria-label="Forward" title="Forward" disabled>→</button>
+  <button type="button" id="reload" aria-label="Reload" title="Reload">⟳</button>
+  <input id="address" aria-label="Address or search" placeholder="Search or enter address" spellcheck="false" autocomplete="off">
+</form>
+<p id="error" role="alert"></p>
+<script src="bar.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "black-browser",
+  "productName": "Black Browser",
+  "version": "0.1.0",
+  "description": "The simplest possible web browser",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}
