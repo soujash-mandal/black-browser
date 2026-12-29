@@ -6,6 +6,13 @@
 <title>Black Browser</title>
 <style>
   body { margin: 0; background: #000; color: #eee; font: 14px system-ui, sans-serif; }
+  #strip { display: flex; gap: 4px; height: 36px; padding: 6px 8px 0; box-sizing: border-box; }
+  #tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tab { display: flex; flex-shrink: 1; width: 200px; min-width: 64px; border-radius: 8px; background: #111; color: #999; }
+  .tab.active { background: #2a2a2a; color: #fff; }
+  .tab .title { flex: 1; width: auto; min-width: 0; padding: 0 0 0 10px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; font: 12px system-ui, sans-serif; }
+  .tab .title:hover:enabled { background: none; }
+  .tab .close, #new { flex: none; width: 28px; font-size: 16px; }
   form { display: flex; gap: 6px; height: 48px; padding: 8px; box-sizing: border-box; }
   button { width: 32px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 18px; }
   button:hover:enabled { background: #222; }
@@ -16,6 +23,10 @@
 </style>
 </head>
 <body>
+<div id="strip">
+  <div id="tabs"></div>
+  <button type="button" id="new" aria-label="New tab" title="New tab">+</button>
+</div>
 <form id="form">
   <button type="button" id="back" aria-label="Back" title="Back" disabled>←</button>
   <button type="button" id="forward" aria-label="Forward" title="Forward" disabled>→</button>
