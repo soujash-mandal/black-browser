@@ -14,7 +14,7 @@ npm install
 npm start
 ```
 
-Type an address to open it, or anything else to search DuckDuckGo.
+It starts empty. Type a web address, such as `example.com`, and press Enter. There is no search engine and no home page.
 
 | Shortcut (Ctrl on Windows and Linux) | Action |
 | --- | --- |

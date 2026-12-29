@@ -1,16 +1,14 @@
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session } = require('electron');
 const path = require('node:path');
 
-const HOME = 'https://duckduckgo.com/';
 const BAR_HEIGHT = 48;
 
-// Turn whatever was typed into a web address, or a search if it isn't one.
+// Add the https:// that people leave out. Local servers rarely have https, so they get http://.
 function toURL(text) {
   text = text.trim();
   if (/^https?:\/\//i.test(text)) return text;
-  if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i.test(text)) return 'http://' + text;
-  if (/^[^\s/?#]+\.[^\s/?#.]{2,}([/?#]\S*)?$/.test(text)) return 'https://' + text;
-  return HOME + '?q=' + encodeURIComponent(text);
+  const local = /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i.test(text);
+  return (local ? 'http://' : 'https://') + text;
 }
 
 function start() {
@@ -88,7 +86,8 @@ function start() {
   ]));
 
   layout();
-  bar.webContents.loadFile('bar.html').then(() => actions.go(HOME));
+  view.setVisible(false); // Nothing to show until an address is opened
+  bar.webContents.loadFile('bar.html').then(actions.focus);
 }
 
 app.whenReady().then(start);
