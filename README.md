@@ -37,6 +37,12 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 
 The button with three dots at the top right has most of these in a menu, and opens the Downloads folder.
 
+## Updates
+
+The menu with three dots shows the app's version at the bottom. After `mac/build.sh` has made a newer one, **Update to** its version is there too.
+It restarts the app and brings back your windows and tabs. Text that you typed on a page may be lost. While something is downloading, it waits until that is done.
+The app looks only at its own place on your Mac, not at GitHub.
+
 ## History and suggestions
 
 The address bar suggests pages you have visited. Suggestions come only from your own history, and what you type is not sent anywhere until you open a page.
@@ -80,7 +86,7 @@ Pictures are described only by their labels, and the contents of embedded pages 
 
 ## Limits
 
-- There are no bookmarks, and tabs are not kept when you quit.
+- There are no bookmarks, and tabs are not kept when you quit, only when you update.
 - Closing the last window quits the app and stops any downloads.
 - Links that ask for a new window open in a new tab. Pages can't open one without a click.
 - Sites can't use the camera, microphone or location.

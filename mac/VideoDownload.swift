@@ -23,7 +23,14 @@ import WebKit
   private static let places = ["/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"]
   private static let staysValid: TimeInterval = 600 // After some time, sites no longer accept the addresses that they gave
 
-  private(set) var state = State.idle { didSet { browser?.showVideoTools() } }
+  private(set) var state = State.idle {
+    didSet {
+      if isRunning { VideoDownload.running.insert(ObjectIdentifier(self)) } else { VideoDownload.running.remove(ObjectIdentifier(self)) }
+      browser?.showVideoTools()
+    }
+  }
+  private static var running: Set<ObjectIdentifier> = []
+  static var isAnyRunning: Bool { !running.isEmpty }
   private(set) var timeLeft = "" { didSet { if timeLeft != oldValue { browser?.showVideoTools() } } } // Such as "2 min left"
   private(set) var info: VideoInfo?
   var isSeen = true // If the panel has shown how it ended

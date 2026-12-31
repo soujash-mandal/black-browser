@@ -6,7 +6,12 @@ import AppKit
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSWindow.allowsAutomaticWindowTabbing = false // The app has its own tabs
     NSApp.mainMenu = makeMenu()
-    newWindow(nil)
+    let saved = SavedWindow.take()
+    if saved.isEmpty { newWindow(nil) }
+    for (index, window) in saved.enumerated().reversed() { // The front one last
+      newWindow(nil)
+      browsers.last?.restore(window, isFront: index == 0)
+    }
     NSApp.activate(ignoringOtherApps: true)
   }
 
@@ -83,8 +88,8 @@ import AppKit
     history.submenu = pages
     let zoom = NSMenuItem(title: "Zoom", action: nil, keyEquivalent: "")
     zoom.view = ZoomRow(browser)
-    let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    let version = NSMenuItem(title: "Version \(number)", action: nil, keyEquivalent: "") // Without an action it is grey
+    let new = Update.waiting
+    let version = NSMenuItem(title: "Version \(Update.running?.name ?? "")" + (new == nil ? " (Up to Date)" : ""), action: nil, keyEquivalent: "") // Without an action it is grey
     let menu = NSMenu(title: "Menu")
     menu.items = [
       item("New Tab", #selector(Browser.newTab(_:)), "t"),
@@ -105,7 +110,17 @@ import AppKit
       .separator(),
       version,
     ]
+    if let new {
+      let wait = Update.hasToWait
+      let update = NSMenuItem(title: "Update to \(new.name)" + (wait ? " After the Download" : ""), action: wait ? nil : #selector(updateApp(_:)), keyEquivalent: "")
+      menu.insertItem(update, at: menu.items.count - 1)
+    }
     return menu
+  }
+
+  @objc func updateApp(_ sender: Any?) {
+    Update.restart(browsers)
+    browsers.first { $0.window === NSApp.mainWindow }?.showNote("Couldn't update. Quit the app and open it again.")
   }
 
   @objc func showDownloads(_ sender: Any?) { NSWorkspace.shared.open(Download.folder) }

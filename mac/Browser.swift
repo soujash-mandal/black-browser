@@ -13,6 +13,7 @@ import WebKit
   var request: URLRequest? // The last one for the whole page
   var askedAgain = false
   var chosen: URL? // The address someone asked for, until its page arrives
+  var saved: SavedTab? // From before an update, until the tab is first selected
   var opener: URL? // The page that opened this tab
   var stopped = "" // The ad site that the page tried to go to
   var videos: [String: Video] = [:] // One for each frame that has one
@@ -162,8 +163,38 @@ final class BrowserWindow: NSWindow {
     suggestions.hide()
     showHistory(false)
     row.address.abortEditing()
+    let saved = tab.saved
+    if let saved { load(saved) }
     update()
-    if tab.page.url == nil { focusAddress(nil) } else { window.makeFirstResponder(tab.page) }
+    if tab.page.url == nil, saved?.address == nil { focusAddress(nil) } else { window.makeFirstResponder(tab.page) }
+  }
+
+  /// Puts back the tabs from before an update. Each page loads when its tab is first selected.
+  func restore(_ saved: SavedWindow, isFront: Bool) {
+    if let frame = saved.frame { window.setFrame(frame, display: true) }
+    for (index, old) in saved.tabs.enumerated() {
+      if index > 0 { newTab(nil) }
+      let tab = tabs[index]
+      tab.saved = old
+      tab.icon = SiteIcon.known(for: old.address)
+      tab.iconSite = old.address?.host ?? ""
+    }
+    select(tabs[min(max(saved.active, 0), tabs.count - 1)])
+    if saved.isFullScreen, isFront { window.toggleFullScreen(nil) }
+  }
+
+  /// In the active tab.
+  private func load(_ saved: SavedTab) {
+    defer { active.saved = nil } // Until then, nothing here counts as a visit
+    active.page.pageZoom = saved.zoom
+    guard let address = saved.address else { return }
+    if let state = saved.state {
+      active.chosen = address
+      active.page.interactionState = state
+    }
+    let list = active.page.backForwardList
+    guard let item = list.currentItem else { return load(address) }
+    for item in list.backList + [item] + list.forwardList { active.visited.setObject(item.url as NSURL, forKey: item) } // These were visits before
   }
 
   func close(_ tab: Tab) {
@@ -192,7 +223,7 @@ final class BrowserWindow: NSWindow {
   /// Adds the tab's page to the history, also when a site changes its address without loading a new page.
   /// Going back, reloading, and a site that keeps changing one page's address don't count as visits.
   private func remember(_ tab: Tab, loaded: Bool = false) {
-    guard tab.error.isEmpty, let url = tab.page.url, let item = tab.page.backForwardList.currentItem, item.url == url else { return }
+    guard tab.saved == nil, tab.error.isEmpty, let url = tab.page.url, let item = tab.page.backForwardList.currentItem, item.url == url else { return }
     let title = tab.page.title ?? ""
     let known = tab.visited.object(forKey: item) as URL?
     if known == nil || (loaded && known != url) {
@@ -208,8 +239,8 @@ final class BrowserWindow: NSWindow {
     for (index, tab) in tabs.enumerated() {
       remember(tab)
       tab.download.follow(tab)
-      let title = tab.page.title ?? ""
-      tab.view.show(!title.isEmpty ? title : tab.page.url?.host ?? "New Tab", icon: tab.icon, selected: tab === active)
+      let title = tab.saved?.title ?? tab.page.title ?? ""
+      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.icon, selected: tab === active)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
       tab.page.isHidden = tab !== active || tab.page.url == nil || !tab.error.isEmpty
     }

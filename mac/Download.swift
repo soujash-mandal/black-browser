@@ -5,6 +5,7 @@ import WebKit
 @MainActor final class Download: NSObject, WKDownloadDelegate {
   static var folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
   private static var running: Set<Download> = []
+  static var isAnyRunning: Bool { !running.isEmpty }
 
   private weak var browser: Browser?
   private var file: URL?
