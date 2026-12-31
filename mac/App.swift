@@ -51,10 +51,12 @@ import AppKit
   @objc func clearHistory(_ sender: Any?) {
     let alert = NSAlert()
     alert.messageText = "Clear all history?"
-    alert.informativeText = "This can't be undone. Cookies stay, so you stay signed in to sites."
+    alert.informativeText = "This can't be undone. Saved videos stay, but start from the beginning again. Cookies stay too, so you stay signed in to sites."
     alert.addButton(withTitle: "Clear History").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel")
-    if alert.runModal() == .alertFirstButtonReturn { History.shared.removeAll() }
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    History.shared.removeAll()
+    VideoPlaces.clear()
   }
 
   /// Fills in the latest pages each time a History menu opens.

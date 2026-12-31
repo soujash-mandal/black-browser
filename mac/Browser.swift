@@ -332,6 +332,11 @@ final class BrowserWindow: NSWindow {
     case .videos:
       let view = VideosView()
       view.onChange = { [weak self] in self?.update() }
+      view.onFront = { [weak self, weak view] in
+        guard let self, let tab = tabs.first(where: { $0.own?.view === view }) else { return }
+        if tab !== active { select(tab) }
+        window.makeKeyAndOrderFront(nil)
+      }
       return view
     case .history:
       let view = HistoryView()

@@ -1,4 +1,3 @@
-import AVKit
 import AppKit
 
 /// The saved videos: the sites on the left, the videos of one or all of them on the right, and a player over both.
@@ -18,6 +17,7 @@ final class VideosView: BarView, OwnView, NSTableViewDataSource, NSTableViewDele
   private var shown: [SavedVideo] = []
   private(set) var player: VideoPlayerPage?
   var onChange: () -> Void = {} // The player opened or closed
+  var onFront: () -> Void = {} // The floating video went back to its tab
 
   init() {
     super.init(Style.back)
@@ -98,6 +98,7 @@ final class VideosView: BarView, OwnView, NSTableViewDataSource, NSTableViewDele
   @objc func refresh() {
     let new = VideoLibrary.all()
     if let player, !new.contains(where: { $0.file == player.video.file }) { closePlayer() }
+    showPlaces()
     guard new != all || names.isEmpty else { return }
     all = new
     names = Set(all.map(\.site)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -119,11 +120,15 @@ final class VideosView: BarView, OwnView, NSTableViewDataSource, NSTableViewDele
     grid.reloadData()
   }
 
+  /// How far each video was played.
+  private func showPlaces() { for item in grid.visibleItems() { (item as? VideoItem)?.card.showPlace() } }
+
   func play(_ video: SavedVideo) {
     closePlayer()
     let page = VideoPlayerPage(video)
     page.onBack = { [weak self] in self?.goBack() }
     page.onSound = { [weak self] in self?.onChange() }
+    page.onFront = { [weak self] in self?.onFront() }
     page.frame = bounds
     addSubview(page)
     player = page
@@ -139,6 +144,7 @@ final class VideosView: BarView, OwnView, NSTableViewDataSource, NSTableViewDele
     player.stop()
     player.removeFromSuperview()
     self.player = nil
+    showPlaces()
     scroll.isHidden = false
     siteScroll.isHidden = all.isEmpty
     if !isHidden { window?.makeFirstResponder(grid) } // Not from a tab at the back
@@ -262,6 +268,7 @@ private final class VideoCard: BarView {
   private let back = BarView(Style.front)
   private let picture = NSImageView()
   private let length = NSTextField(labelWithString: ""), lengthBack = BarView(NSColor(white: 0, alpha: 0.7))
+  private let place = BarView(NSColor(white: 0, alpha: 0.55)), played = BarView(Style.blue) // How far it was played
   private let name = NSTextField(labelWithString: ""), about = NSTextField(labelWithString: "")
   private var video: SavedVideo?
   private var onOpen: (SavedVideo) -> Void = { _ in }
@@ -288,6 +295,8 @@ private final class VideoCard: BarView {
     back.addSubview(picture)
     lengthBack.addSubview(length)
     back.addSubview(lengthBack)
+    place.addSubview(played)
+    back.addSubview(place)
     [back, name, about].forEach(addSubview)
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     setAccessibilityElement(true)
@@ -304,6 +313,7 @@ private final class VideoCard: BarView {
     toolTip = video.title
     setAccessibilityLabel("\(video.title), \(about.stringValue)")
     set(nil, "")
+    showPlace()
     Task { [weak self] in
       let look = await VideoLibrary.look(at: video)
       guard let self, self.video == video else { return } // It may stand for another one by now
@@ -319,6 +329,12 @@ private final class VideoCard: BarView {
     needsLayout = true
   }
 
+  func showPlace() {
+    let part = video.map(VideoPlaces.part) ?? 0
+    place.isHidden = part == 0
+    played.frame = NSRect(x: 0, y: 0, width: (back.bounds.width * part).rounded(), height: 3)
+  }
+
   private func showState() {
     back.layer?.borderWidth = isChosen || hovered ? 2 : 0
     back.layer?.borderColor = NSColor(white: 1, alpha: isChosen ? 0.9 : 0.4).cgColor
@@ -328,6 +344,8 @@ private final class VideoCard: BarView {
     super.layout()
     back.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - 48))
     picture.frame = back.bounds
+    place.frame = NSRect(x: 0, y: back.bounds.height - 3, width: back.bounds.width, height: 3)
+    showPlace()
     let size = length.intrinsicContentSize, width = ceil(size.width) + 10
     lengthBack.frame = NSRect(x: back.bounds.width - width - Style.gap, y: back.bounds.height - 18 - Style.gap, width: width, height: 18)
     length.frame = NSRect(x: 0, y: (18 - size.height) / 2, width: width, height: size.height)
@@ -363,191 +381,4 @@ private final class VideoCard: BarView {
   @objc private func playVideo() { if let video { onOpen(video) } }
   @objc private func showFile() { if let video { VideoLibrary.showInFinder(video) } }
   @objc private func trashFile() { if let video { VideoLibrary.moveToTrash(video) } }
-}
-
-/// One saved video in Apple's own player, with its name above it.
-final class VideoPlayerPage: BarView {
-  let video: SavedVideo
-  private let screen = VideoScreen()
-  private(set) var full: FullScreen? // While the video fills the screen
-  private let name: NSTextField, about: NSTextField
-  private let message = NSTextField(wrappingLabelWithString: "")
-  private var back, whole, finder, trash: PanelButton!
-  private var watching: [NSKeyValueObservation] = []
-  var onBack: () -> Void = {}
-  var onSound: () -> Void = {} // When it may have started or stopped
-  var target: NSView { full == nil ? screen : self } // What gets the keys
-
-  init(_ video: SavedVideo) {
-    self.video = video
-    name = NSTextField(labelWithString: video.title)
-    about = NSTextField(labelWithString: [video.site, video.quality].filter { !$0.isEmpty }.joined(separator: " · "))
-    super.init(Style.back)
-    back = PanelButton("chevron.left", "Back to Videos", size: 14) { [weak self] in self?.onBack() }
-    whole = PanelButton("arrow.up.left.and.arrow.down.right", "Full Screen (F)", size: 13) { [weak self] in self?.toggleFull() }
-    whole.isHidden = video.isSound
-    finder = PanelButton("folder", "Show in Finder", size: 13) { VideoLibrary.showInFinder(video) }
-    trash = PanelButton("trash", "Move to Trash", size: 13) { VideoLibrary.moveToTrash(video) }
-    name.font = .systemFont(ofSize: 13, weight: .semibold)
-    name.textColor = Style.text
-    about.font = .systemFont(ofSize: 13)
-    about.textColor = Style.dim
-    for label in [name, about] { label.lineBreakMode = .byTruncatingTail }
-    screen.controlsStyle = .floating
-    screen.onKey = { [weak self] in self?.pressed($0) ?? false }
-    screen.onDoubleClick = { [weak self] in self?.toggleFull() }
-    message.alignment = .center
-    message.textColor = Style.dim
-    message.isHidden = true
-    [back, name, about, whole, finder, trash, screen, message].forEach(addSubview)
-  }
-  required init?(coder: NSCoder) { fatalError() }
-
-  func start() {
-    VideoLibrary.prepareFormats
-    let asset = AVURLAsset(url: video.file)
-    let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-    screen.player = player
-    let changed: @Sendable () -> Void = { [weak self] in DispatchQueue.main.async { self?.onSound() } }
-    watching = [
-      player.observe(\.timeControlStatus) { _, _ in changed() },
-      player.observe(\.isMuted) { _, _ in changed() },
-      player.observe(\.volume) { _, _ in changed() },
-    ]
-    player.play()
-    Task { [weak self] in
-      let plays = await VideoPlayerPage.canPlay(asset)
-      guard let self, !plays, screen.player === player else { return }
-      stop()
-      screen.isHidden = true
-      whole.isHidden = true
-      message.stringValue = "This Mac can't play this format here. Download the video again in the quality marked “Best for Mac”, or open the file in another app."
-      message.isHidden = false
-    }
-  }
-
-  private static func canPlay(_ asset: AVURLAsset) async -> Bool {
-    guard (try? await asset.load(.isPlayable)) == true, let tracks = try? await asset.loadTracks(withMediaType: .video) else { return false }
-    for track in tracks where (try? await track.load(.isDecodable)) != true { return false } // Else only the sound would play
-    return true
-  }
-
-  var hasSound: Bool {
-    guard let player = screen.player, player.timeControlStatus == .playing, !player.isMuted, player.volume > 0 else { return false }
-    return player.currentItem?.tracks.contains { $0.assetTrack?.mediaType == .audio } == true
-  }
-
-  func stop() {
-    leaveFull()
-    watching = []
-    screen.player?.pause()
-    screen.player = nil
-  }
-
-  override var mouseDownCanMoveWindow: Bool { false }
-  override func mouseDown(with event: NSEvent) {}
-  override func keyDown(with event: NSEvent) { if !pressed(event) { super.keyDown(with: event) } }
-  override func cancelOperation(_ sender: Any?) { if full == nil { onBack() } else { leaveFull() } }
-
-  private func pressed(_ event: NSEvent) -> Bool {
-    if event.keyCode == 53 { cancelOperation(nil) }
-    else if event.charactersIgnoringModifiers?.lowercased() == "f", event.modifierFlags.isDisjoint(with: [.command, .control, .option]) { toggleFull() }
-    else { return false }
-    return true
-  }
-
-  // MARK: Full screen
-
-  private func toggleFull() { if full == nil { enterFull() } else { leaveFull() } }
-
-  /// In a window of our own, as the browser's may be in full screen already.
-  private func enterFull() {
-    guard let window, let place = window.screen ?? .main, screen.player != nil, !video.isSound else { return }
-    let full = FullScreen(place, hidesMenuBar: !window.styleMask.contains(.fullScreen))
-    full.onLeave = { [weak self] in self?.leaveFull() }
-    self.full = full
-    screen.frame = NSRect(origin: .zero, size: place.frame.size)
-    screen.autoresizingMask = [.width, .height]
-    full.contentView?.addSubview(screen) // The same player, so the video just goes on
-    full.makeKeyAndOrderFront(nil)
-    full.makeFirstResponder(screen)
-    NSCursor.setHiddenUntilMouseMoves(true)
-  }
-
-  private func leaveFull() {
-    guard let full else { return }
-    self.full = nil
-    let hadKeys = full.isKeyWindow
-    screen.autoresizingMask = []
-    addSubview(screen, positioned: .below, relativeTo: message)
-    needsLayout = true
-    full.end()
-    if hadKeys { window?.makeKey() }
-    if !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(screen) }
-  }
-
-  override func viewDidHide() { super.viewDidHide(); leaveFull() } // Another tab came to the front
-
-  override func layout() {
-    super.layout()
-    let bar = Style.rowHeight
-    back.frame.origin = NSPoint(x: Style.gap, y: Style.gap)
-    trash.frame.origin = NSPoint(x: bounds.width - Style.gap - Style.control, y: Style.gap)
-    finder.frame.origin = NSPoint(x: trash.frame.minX - Style.gap - Style.control, y: Style.gap)
-    whole.frame.origin = NSPoint(x: finder.frame.minX - Style.gap - Style.control, y: Style.gap)
-    let left = back.frame.maxX + Style.gap, room = max(0, (whole.isHidden ? finder : whole).frame.minX - 2 * Style.gap - left)
-    let height = name.intrinsicContentSize.height
-    let width = min(ceil(name.intrinsicContentSize.width) + 4, room * 0.75)
-    name.frame = NSRect(x: left, y: (bar - height) / 2, width: width, height: height)
-    about.frame = NSRect(x: left + width + Style.gap, y: name.frame.minY, width: max(0, room - width - Style.gap), height: height)
-    if full == nil { screen.frame = NSRect(x: 0, y: bar, width: bounds.width, height: max(0, bounds.height - bar)) }
-    message.frame = NSRect(x: (bounds.width - min(420, bounds.width - 32)) / 2, y: bounds.height / 2 - 30, width: min(420, bounds.width - 32), height: 60)
-  }
-}
-
-/// Apple's player. Its buttons get their clicks and keys first.
-final class VideoScreen: AVPlayerView {
-  var onKey: (NSEvent) -> Bool = { _ in false }
-  var onDoubleClick: () -> Void = {}
-  override func keyDown(with event: NSEvent) { if !onKey(event) { super.keyDown(with: event) } }
-  override func mouseDown(with event: NSEvent) { if event.clickCount == 2 { onDoubleClick() } else { super.mouseDown(with: event) } }
-}
-
-/// A black window over everything on one screen, also over a browser window that is in full screen itself.
-final class FullScreen: NSWindow {
-  private let before = NSApp.presentationOptions
-  private let hidesMenuBar: Bool
-  var onLeave: () -> Void = {}
-
-  init(_ place: NSScreen, hidesMenuBar: Bool) {
-    self.hidesMenuBar = hidesMenuBar
-    super.init(contentRect: place.frame, styleMask: .borderless, backing: .buffered, defer: false)
-    isReleasedWhenClosed = false
-    backgroundColor = .black
-    appearance = NSAppearance(named: .darkAqua)
-    collectionBehavior = .fullScreenAuxiliary
-    level = .mainMenu + 1
-    animationBehavior = .none
-    contentView = BarView(.black)
-    if hidesMenuBar { NSApp.presentationOptions = [.hideDock, .hideMenuBar] }
-    NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(leave), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-    NotificationCenter.default.addObserver(self, selector: #selector(leave), name: NSApplication.didChangeScreenParametersNotification, object: nil)
-  }
-
-  @objc private func leave() { onLeave() }
-
-  override var canBecomeKey: Bool { true }
-
-  /// Another window or app is in use now, unless it is a list that the player opened.
-  override func resignKey() {
-    super.resignKey()
-    DispatchQueue.main.async { [weak self] in
-      if let self, !isKeyWindow, NSApp.keyWindow?.parent !== self { onLeave() }
-    }
-  }
-
-  func end() {
-    if hidesMenuBar { NSApp.presentationOptions = before }
-    orderOut(nil)
-  }
 }

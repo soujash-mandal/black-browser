@@ -76,9 +76,14 @@ struct SavedVideo: Equatable, Sendable {
     var seconds = 0.0
     var length: String {
       guard seconds.isFinite, seconds >= 0.5 else { return "" }
-      let all = Int(seconds.rounded()), hours = all / 3600, minutes = all / 60 % 60
-      return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, all % 60) : String(format: "%d:%02d", minutes, all % 60)
+      return clock(seconds.rounded())
     }
+  }
+
+  /// Such as 7:06 or 1:02:30.
+  nonisolated static func clock(_ seconds: Double) -> String {
+    let all = Int(seconds), hours = all / 3600, minutes = all / 60 % 60
+    return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, all % 60) : String(format: "%d:%02d", minutes, all % 60)
   }
 
   private static var looks: [String: Look] = [:]

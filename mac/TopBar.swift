@@ -10,6 +10,7 @@ enum Style {
   static let front = NSColor(white: 0.18, alpha: 1) // The selected tab and the address row, so they read as one piece
   static let text = NSColor(white: 0.93, alpha: 1)
   static let dim = NSColor(white: 0.62, alpha: 1)
+  static let blue = NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1) // As in the logo
 
   /// The app's logo, for a tab without a page. The S is really cut out, so the tab shows through.
   static let logo = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { all in

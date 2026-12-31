@@ -85,7 +85,23 @@ Save only videos that you have the right to save.
 Videos are saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. Other downloads go to Downloads.
 
 **Cmd+J**, or **Saved Videos** in the menu with three dots, shows them in a tab of their own, at `simple-browser://videos`: the sites on the left, and their videos on the right. Click a video to play it. Back or Esc returns to the videos.
-**F**, a double-click or the button with two arrows makes the video fill the screen. The same again, or Esc, goes back.
+Each video goes on from where you stopped it. The blue line on its picture shows how far that is. **Clear History** forgets this too.
+
+Click the video to pause it, and double-click to fill the screen. The controls go away while it plays and the mouse rests. These keys work in the player:
+
+| Key | |
+| --- | --- |
+| Space or K | Play or pause |
+| Left and Right | 5 seconds back or forward |
+| J and L | 10 seconds back or forward |
+| 0 to 9 | Go to that tenth of the video |
+| Up and Down | Volume |
+| M | Mute |
+| F | Full screen, or back |
+| Option+> and Option+<, Option+0 | Faster, slower, normal speed |
+| Option+P | Float on top, or put it back |
+| Esc | Leave full screen, then go back to the videos |
+
 Right-click a video to see it in Finder or to move it to the Trash. You can also move, rename and remove the files in Finder.
 
 ## Copy for AI
