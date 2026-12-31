@@ -29,7 +29,7 @@ import WebKit
   /// Also before the tab has loaded it.
   var ownPage: OwnPage? { OwnPage(saved?.address ?? page.url) }
 
-  var hasSound: Bool { own == nil ? sound?.isPlaying == true : (own?.view as? VideosView)?.hasSound == true }
+  var hasSound: Bool { own == nil ? sound?.isPlaying == true : (own?.view as? CollectionsView)?.hasSound == true }
 
   /// The one the video tools are for.
   var video: Video? {
@@ -127,6 +127,7 @@ final class BrowserWindow: NSWindow {
     }
     suggestions.onPick = { [weak self] in self?.open($0.url) }
     window.makeKeyAndOrderFront(nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(collectionsChanged), name: Collections.changed, object: nil)
     newTab(nil)
   }
 
@@ -295,7 +296,7 @@ final class BrowserWindow: NSWindow {
   // MARK: The app's own pages
 
   @objc func openHistory(_ sender: Any?) { show(.history) }
-  @objc func openVideos(_ sender: Any?) { show(.videos) }
+  @objc func openCollections(_ sender: Any?) { show(.collections) }
 
   /// In the tab that has it already, or else in a new or empty one.
   private func show(_ own: OwnPage) {
@@ -329,15 +330,7 @@ final class BrowserWindow: NSWindow {
 
   private func makeView(for page: OwnPage) -> OwnView {
     switch page {
-    case .videos:
-      let view = VideosView()
-      view.onChange = { [weak self] in self?.update() }
-      view.onFront = { [weak self, weak view] in
-        guard let self, let tab = tabs.first(where: { $0.own?.view === view }) else { return }
-        if tab !== active { select(tab) }
-        window.makeKeyAndOrderFront(nil)
-      }
-      return view
+    case .collections: return CollectionsView(self)
     case .history:
       let view = HistoryView()
       view.onOpen = { [weak self] url, newTab in
@@ -349,20 +342,69 @@ final class BrowserWindow: NSWindow {
     }
   }
 
+  func bringToFront(_ view: OwnView) {
+    guard let tab = tabs.first(where: { $0.own?.view === view }) else { return }
+    if tab !== active { select(tab) }
+    window.makeKeyAndOrderFront(nil)
+  }
+
   private func focus(_ view: OwnView) {
     if row.address.window?.isKeyWindow == true { window.makeKey() } // In full screen, the address has a window of its own
     view.focus()
   }
 
   /// While a saved video is open in the active tab.
-  private var player: VideosView? { (active.own?.view as? VideosView).flatMap { $0.player == nil ? nil : $0 } }
+  private var player: CollectionsView? { (active.own?.view as? CollectionsView).flatMap { $0.player == nil ? nil : $0 } }
 
   func playSaved(_ file: URL) {
     guard let video = VideoLibrary.video(at: file) else { return showNote("That file isn't there any more") }
     active.page.pauseAllMediaPlayback(completionHandler: nil) // Not two sounds at once
-    show(.videos)
-    (active.own?.view as? VideosView)?.play(video)
+    show(.collections)
+    (active.own?.view as? CollectionsView)?.play(video)
   }
+
+  // MARK: Collections
+
+  /// The web page on screen, unless another one is on its way.
+  private var webPage: URL? {
+    guard active.own == nil, active.error.isEmpty, pending == nil, let url = active.page.url, VideoDownload.isWeb(url) else { return nil }
+    return url
+  }
+
+  /// Saves at once. For a page that is saved already, it opens a menu.
+  @objc func savePage(_ sender: Any?) {
+    guard let url = webPage else { return }
+    let store = Collections.shared, site = VideoLibrary.site(of: url)
+    if let item = store.item(for: url) { return savedMenu(for: item).open(under: row.save.isHidden ? row.menuButton : row.save) }
+    let link = store.save(url, title: VideoInfo.clean(active.page.title ?? ""), hasVideo: active.video != nil || Collections.youTubeID(url) != nil)
+    showNote("Saved to \(site)")
+    let page = active.page
+    Task { await store.complete(link, from: page) }
+  }
+
+  func savedMenu(for item: CollectionItem) -> NSMenu {
+    let menu = NSMenu(), move = NSMenuItem(title: "Move Site to Folder", action: nil, keyEquivalent: "")
+    move.submenu = CollectionsView.folderMenu(for: item.site) { [weak self] in
+      self?.openCollection(item.site)
+      (self?.active.own?.view as? CollectionsView)?.addFolder(for: item.site)
+    }
+    menu.items = [
+      ActionItem("Show in Collections") { [weak self] in self?.openCollection(item.site) },
+      move,
+      .separator(),
+      ActionItem(item.video == nil ? "Remove Link" : "Delete") { [weak self] in self?.showNote(item.video == nil ? "Link removed" : "Deleted", undo: Collections.shared.delete([item])) },
+    ]
+    return menu
+  }
+
+  @objc func openSiteCollection(_ sender: Any?) { if let url = webPage { openCollection(VideoLibrary.site(of: url)) } }
+
+  func openCollection(_ site: String) {
+    show(.collections)
+    (active.own?.view as? CollectionsView)?.choose(site)
+  }
+
+  @objc private func collectionsChanged() { showVideoTools() }
 
   // MARK: Addresses
 
@@ -467,44 +509,62 @@ final class BrowserWindow: NSWindow {
 
   // MARK: Video tools
 
-  /// The button is there while the page has a video, and while its download runs or has a result that wasn't seen.
+  /// The buttons for what the page has. The one for downloads is also there while one runs or has a result that wasn't seen.
   func showVideoTools() {
     guard let active else { return }
     let download = active.download
     switch download.state {
-    case .saving(_, let progress): row.video.mark = .progress(progress)
-    case .finishing: row.video.mark = .progress(1)
-    case .saved where !download.isSeen: row.video.mark = .done
-    case .failed where !download.isSeen: row.video.mark = .failed
-    default: row.video.mark = .none
+    case .saving(_, let progress): row.download.mark = .progress(progress)
+    case .finishing: row.download.mark = .progress(1)
+    case .saved where !download.isSeen: row.download.mark = .done
+    case .failed where !download.isSeen: row.download.mark = .failed
+    default: row.download.mark = .none
     }
-    var tip = "Video Tools"
+    var tip = "Download (⌥D)"
     if case .saving(let choice, let progress) = download.state { tip = "\(choice.name): \(VideoPanel.text(progress, download.timeLeft))" }
-    if row.video.toolTip != tip { row.video.toolTip = tip }
-    let hide = row.video.mark == .none && panel.shownTab == nil && (active.video == nil || active.own != nil || !active.error.isEmpty)
-    if row.video.isHidden != hide { row.video.isHidden = hide; row.needsLayout = true }
+    if row.download.toolTip != tip { row.download.toolTip = tip }
+    let page = webPage, site = page.map(VideoLibrary.site)
+    let hasVideo = active.video != nil && active.own == nil && active.error.isEmpty
+    row.show(video: hasVideo || panel.shownTab != nil, download: hasVideo || row.download.mark != .none || isShowing(download),
+             save: page != nil, isSaved: page.flatMap(Collections.shared.item) != nil, collection: site.flatMap { Collections.shared.has($0) ? $0 : nil })
     panel.refresh()
   }
 
-  func isShowing(_ download: VideoDownload) -> Bool { panel.shownTab?.download === download }
+  func isShowing(_ download: VideoDownload) -> Bool { panel.shownDownload === download }
 
   @objc func openVideoPanel(_ sender: Any?) {
-    if ProcessInfo.processInfo.systemUptime - panel.closedAt < 0.3 { return } // This click closed it
-    openPanel()
+    if !closesPanel(row.video) { panel.open(for: active, under: row.video); showVideoTools() }
   }
 
-  private func openPanel(withKeys: Bool = false) {
-    suggestions.hide()
-    if panel.shownTab != nil { return panel.hide() }
-    if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) }
-    active.download.isSeen = true
+  @objc func openDownload(_ sender: Any?) { openDownload() }
+
+  private func openDownload(withKeys: Bool = false) {
+    if closesPanel(row.download) { return }
+    let download = active.download
+    if case .idle = download.state { download.look() }
+    download.isSeen = true
     row.layoutSubtreeIfNeeded()
-    panel.open(for: active, under: row.video, withKeys: withKeys)
+    panel.open(download, for: download.isAboutThisPage ? webPage.flatMap(Collections.shared.item) : nil, under: row.download, withKeys: withKeys)
     showVideoTools()
   }
 
+  /// For a card.
+  func openPanel(for download: VideoDownload, of item: CollectionItem, under view: NSView) {
+    if !closesPanel(view) { panel.open(download, for: item, under: view, withKeys: false) }
+  }
+
+  /// If the click was only to close the panel under that button.
+  private func closesPanel(_ button: NSView) -> Bool {
+    suggestions.hide()
+    let wasOpen = panel.isOpen
+    panel.hide()
+    if panel.button === button, wasOpen || ProcessInfo.processInfo.systemUptime - panel.closedAt < 0.3 { return true }
+    if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) }
+    return false
+  }
+
   /// A short message over the page. `stays` is for something that is still going on, until one with `ends`.
-  func showNote(_ text: String, stays: Bool = false, ends: Bool = false) { toast.show(text, stays: stays, ends: ends, in: content) }
+  func showNote(_ text: String, stays: Bool = false, ends: Bool = false, undo: (() -> Void)? = nil) { toast.show(text, stays: stays, ends: ends, undo: undo, in: content) }
 
   func useVideoKey(_ key: String, in tab: Tab) {
     guard tab === active, tab.video != nil else { return }
@@ -514,12 +574,12 @@ final class BrowserWindow: NSWindow {
     case "normal": changeSpeed(by: 0, note: true)
     case "float": floatVideo(nil)
     case "download":
-      guard tab.page.fullscreenState == .notInFullscreen, panel.shownTab == nil else { return } // The bar is not on screen then
+      guard tab.page.fullscreenState == .notInFullscreen, !panel.isOpen else { return } // The bar is not on screen then
       switch tab.download.state {
-      case .idle, .failed: tab.download.look()
+      case .failed: tab.download.look()
       default: break
       }
-      openPanel(withKeys: true)
+      openDownload(withKeys: true)
     default: break
     }
   }
@@ -580,6 +640,7 @@ final class BrowserWindow: NSWindow {
     case #selector(goForward): active.page.canGoForward
     case #selector(reloadPage): canReload
     case #selector(copyForAI): hasSite
+    case #selector(savePage): webPage != nil
     case #selector(zoomIn): canZoom(1)
     case #selector(zoomOut): canZoom(-1)
     case #selector(resetZoom): hasZoom && zoom != 1

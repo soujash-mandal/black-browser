@@ -28,7 +28,8 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Cmd+R | Reload |
 | Cmd+[ and Cmd+] | Back and forward |
 | Cmd+Y | History |
-| Cmd+J | Saved videos |
+| Cmd+J | Collections |
+| Cmd+D | Save the page to its collection |
 | Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
 | Ctrl+Cmd+F | Full screen |
@@ -37,7 +38,7 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Option+P | Float the video on top, or put it back |
 | Option+D | Show the qualities to download |
 
-The button with three dots at the top right has most of these in a menu, and opens your saved videos and the Downloads folder.
+The button with three dots at the top right has most of these in a menu, and opens your collections and the Downloads folder.
 
 ## Updates
 
@@ -66,26 +67,35 @@ If a site doesn't work, turn off **View > Block Ads on This Site**. That is reme
 
 ## Video tools
 
-A button with a play symbol shows at the right of the address while the page has a video. It opens a small panel:
+Two buttons show at the right of the address while the page has a video. The one with a play symbol has the speed and the floating video, the one with an arrow the download:
 
 - **Speed:** from 0.25× to 3×. It stays for the next videos on the same page.
 - **Float on Top:** a small window that stays above other tabs and apps.
 - **Download:** shows the qualities that the video has, with their sizes. Click one to save it as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime.
 
-You can close the panel while a video is being saved. The panel shows how long it still takes, and the button how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to play the video, to see the file in Finder or to stop the download.
+You can close the panel while a video is being saved. The panel shows how long it still takes, and the arrow button how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to play the video, to see the file in Finder or to stop the download.
 
-The shortcuts work in the panel, and after you click the page, but not while you type. They do nothing on a page without a video. Option+D doesn't work while the video fills the screen.
+The shortcuts work in the panels, and after you click the page, but not while you type. They do nothing on a page without a video. Option+D doesn't work while the video fills the screen.
 
 Downloads need [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg: `brew install yt-dlp ffmpeg`. It works on the sites that yt-dlp knows, and on most others by the video's own address. Live and copy-protected videos can't be saved.
 yt-dlp gets the addresses of the page and its video, but not your sign-ins, so videos that need an account can't be saved either.
 Save only videos that you have the right to save.
 
-## Saved videos
+## Collections
 
-Videos are saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. Other downloads go to Downloads.
+A collection has the links you saved from one site, with the videos you downloaded there. **Cmd+J**, or **Collections** in the menu with three dots, shows them in a tab of their own, at `simple-browser://collections`.
 
-**Cmd+J**, or **Saved Videos** in the menu with three dots, shows them in a tab of their own, at `simple-browser://videos`: the sites on the left, and their videos on the right. Click a video to play it. Back or Esc returns to the videos.
-Each video goes on from where you stopped it. The blue line on its picture shows how far that is. **Clear History** forgets this too.
+- **Save a page:** click the bookmark at the right of the address, or press Cmd+D. The bookmark is filled when the page is saved. A video that you download is saved with its page.
+- **Go to a site's collection:** the button with the stack shows on every site that has one.
+- **Folders:** **New Folder** makes one. Drag a site onto it, or use **Move to Folder** in the site's menu. **Add Site** in a folder's menu adds a site before you save anything from it. Folders only sort the list: no file is moved.
+- **Cards:** click one to play its video, or to open the page if there is no video. Cmd+click opens the page in a new tab. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.
+
+**Replace Quality** saves the new file first. Only then does the old one go to the Trash. Deleting also moves files to the Trash, and you can undo it for a few seconds.
+
+Videos are saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. Other downloads go to Downloads. You can also remove the files in Finder: the link stays.
+The links and folders are kept on your Mac, in `~/Library/Application Support/Simple Browser/collections.json`, with small pictures in a folder beside it. When you save a page, the browser gets its picture once, without your cookies. **Clear History** keeps your collections.
+
+Each video goes on from where you stopped it. The blue line on its picture shows how far that is. **Clear History** forgets that place. Back or Esc returns to the cards.
 
 Click the video to pause it, and double-click to fill the screen. The controls go away while it plays and the mouse rests. These keys work in the player:
 
@@ -100,9 +110,7 @@ Click the video to pause it, and double-click to fill the screen. The controls g
 | F | Full screen, or back |
 | Option+> and Option+<, Option+0 | Faster, slower, normal speed |
 | Option+P | Float on top, or put it back |
-| Esc | Leave full screen, then go back to the videos |
-
-Right-click a video to see it in Finder or to move it to the Trash. You can also move, rename and remove the files in Finder.
+| Esc | Leave full screen, then go back to the cards |
 
 ## Copy for AI
 
@@ -114,7 +122,7 @@ Pictures are described only by their labels, and the contents of embedded pages 
 
 ## Limits
 
-- There are no bookmarks, and tabs are not kept when you quit, only when you update.
+- Tabs are not kept when you quit, only when you update.
 - Closing the last window quits the app and stops any downloads.
 - Links that ask for a new window open in a new tab. Pages can't open one without a click.
 - Sites can't use the camera, microphone or location.

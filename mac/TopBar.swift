@@ -10,6 +10,9 @@ enum Style {
   static let front = NSColor(white: 0.18, alpha: 1) // The selected tab and the address row, so they read as one piece
   static let text = NSColor(white: 0.93, alpha: 1)
   static let dim = NSColor(white: 0.62, alpha: 1)
+  static let hover = NSColor(white: 1, alpha: 0.08) // Under the mouse
+  static let chosen = NSColor(white: 1, alpha: 0.14)
+  static let edge = NSColor(white: 1, alpha: 0.5) // Around what the keyboard is at
   static let blue = NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1) // As in the logo
 
   /// The app's logo, for a tab without a page. The S is really cut out, so the tab shows through.
@@ -344,13 +347,14 @@ private final class FieldIcon: NSImageView {
   override func mouseDown(with event: NSEvent) { sendAction(action, to: target) }
 }
 
-/// Back, forward, reload, the address, the video tools and the menu.
+/// Back, forward, reload, the address, what can be done with the page, and the menu.
 final class AddressRow: BarView {
   let back, forward: IconButton
   let reload: ReloadButton
   let address = NSTextField()
   let menuButton: MenuButton
-  let video: VideoButton // Hidden while there is no video and no download
+  let video: OpenerButton, download: DownloadButton, save, collection: IconButton
+  private var wanted: [IconButton] = [] // Those that the page has a use for
   let field = BarView(Style.back)
   let icon: NSImageView = FieldIcon() // The site's, at the start of the field
 
@@ -359,8 +363,10 @@ final class AddressRow: BarView {
     forward = IconButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)))
     reload = ReloadButton(browser, #selector(Browser.reloadOrStop(_:)))
     menuButton = MenuButton(browser, #selector(Browser.openMenu(_:)))
-    video = VideoButton(browser, #selector(Browser.openVideoPanel(_:)))
-    video.isHidden = true
+    video = OpenerButton("play.rectangle", "Video Tools", browser, #selector(Browser.openVideoPanel(_:)))
+    download = DownloadButton(browser, #selector(Browser.openDownload(_:)))
+    save = IconButton("bookmark", "Save to Collection (⌘D)", browser, #selector(Browser.savePage(_:)))
+    collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
     address.placeholderString = "Enter a web address"
@@ -380,9 +386,21 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    [back, forward, reload, field, video, menuButton].forEach(addSubview)
+    [back, forward, reload, field, video, download, save, collection, menuButton].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?) {
+    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (self.collection, collection != nil)].filter(\.1).map(\.0)
+    if new != wanted { wanted = new; needsLayout = true }
+    let label = isSaved ? "Saved to Collection (⌘D)" : "Save to Collection (⌘D)"
+    if self.save.toolTip != label {
+      self.save.toolTip = label
+      self.save.image = NSImage(systemSymbolName: isSaved ? "bookmark.fill" : "bookmark", accessibilityDescription: label)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+      self.save.setAccessibilityLabel(label)
+    }
+    if let collection { self.collection.toolTip = "Go to \(collection) in Collections" }
+  }
 
   /// Cmd+Return opens what is typed in a new tab.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -402,8 +420,16 @@ final class AddressRow: BarView {
     }
     menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: Style.gap)
     let height = address.intrinsicContentSize.height
-    video.frame.origin = NSPoint(x: menuButton.frame.minX - Style.control - Style.gap, y: Style.gap)
-    let right = (video.isHidden ? menuButton : video).frame.minX - Style.gap
+    // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
+    var right = menuButton.frame.minX - Style.gap
+    let step = Style.control + Style.gap, count = max(0, Int((right - x - 160) / step))
+    let shown = [download, save, video, collection].filter(wanted.contains).prefix(count)
+    for button in [collection, save, download, video] {
+      button.isHidden = !shown.contains(button)
+      if button.isHidden { continue }
+      button.frame.origin = NSPoint(x: right - Style.control, y: Style.gap)
+      right -= step
+    }
     field.frame = NSRect(x: x, y: Style.gap, width: max(0, right - x), height: Style.control)
     icon.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16)
     let start = icon.frame.maxX + Style.gap

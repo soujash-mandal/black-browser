@@ -1,16 +1,19 @@
 import AppKit
 
-/// The video tools, under their button: speed, float and download. A download goes on when this is closed.
+/// The video tools, or a download with its qualities, under the button for it. A download goes on when this is closed.
 final class VideoPanel: NSPanel, NSWindowDelegate {
   static let width: CGFloat = 300
   private unowned let browser: Browser
-  private(set) weak var shownTab: Tab?
+  private(set) weak var shownTab: Tab? // While it has the tools
+  private(set) var shownDownload: VideoDownload? // While it has a download
+  private(set) var item: CollectionItem? // What that is for, if it is saved
+  private(set) weak var button: NSView? // The one it is under
   private(set) var closedAt = 0.0 // When a click outside closed it
+  private var top: CGFloat = 0
   private let back = BarView() // Clear, over the glass
   private let name = NSTextField(labelWithString: "")
   private let speed: SpeedRow
   private var float: PanelRow!
-  private let line = NSBox()
   private var parts: [NSView] = [] // The rows about the download
   private var shown = "" // What they stand for, so they are made again only when that changes
   private var bar: ProgressLine?
@@ -31,46 +34,64 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     delegate = self
     setAccessibilityLabel("Video Tools")
     contentView = glass(around: back)
-    line.boxType = .separator
     name.font = .systemFont(ofSize: 13, weight: .semibold)
     name.textColor = .labelColor
     name.lineBreakMode = .byTruncatingTail
     float = PanelRow("Float on Top", symbol: "pip.enter", keys: "⌥P") { [weak browser] in browser?.floatVideo(nil) }
-    [name, speed, float, line].forEach(back.addSubview)
+    [name, speed, float].forEach(back.addSubview)
   }
 
   override var canBecomeKey: Bool { true }
 
   // MARK: Opening
 
-  func open(for tab: Tab, under button: NSView, withKeys: Bool) {
-    guard let window = button.window else { return }
+  var isOpen: Bool { shownTab != nil || shownDownload != nil }
+
+  func open(for tab: Tab, under button: NSView) {
     shownTab = tab
+    setAccessibilityLabel("Video Tools")
+    open(under: button)
+  }
+
+  func open(_ download: VideoDownload, for item: CollectionItem?, under button: NSView, withKeys: Bool) {
+    shownDownload = download
+    self.item = item
     usesKeys = withKeys
+    setAccessibilityLabel("Download")
+    open(under: button)
+    if withKeys { focusDownload() }
+  }
+
+  private func open(under button: NSView) {
+    guard let window = button.window else { return hide() }
+    self.button = button
     shown = ""
     let place = window.convertToScreen(button.convert(button.bounds, to: nil))
     let screen = window.screen?.visibleFrame ?? place
     let x = max(screen.minX + Style.gap, min(place.maxX, screen.maxX - Style.gap) - VideoPanel.width)
-    setFrame(NSRect(x: x, y: place.minY - Style.gap, width: VideoPanel.width, height: 0), display: false)
+    top = place.minY - Style.gap
+    setFrame(NSRect(x: x, y: top, width: VideoPanel.width, height: 0), display: false)
     refresh()
     if parent !== window { parent?.removeChildWindow(self); window.addChildWindow(self, ordered: .above) }
     makeFirstResponder(nil)
     makeKeyAndOrderFront(nil)
-    if withKeys { focusDownload() }
   }
 
   func hide() {
-    guard let tab = shownTab else { return }
-    shownTab = nil
+    guard isOpen else { return }
+    let download = shownDownload
+    (shownTab, shownDownload, item) = (nil, nil, nil)
+    parts.forEach { $0.removeFromSuperview() }
+    parts = []
     let window = parent, hadKeys = isKeyWindow
     parent?.removeChildWindow(self)
     orderOut(nil)
     if hadKeys { window?.makeKey() }
-    tab.download.follow(tab)
+    if let download, let tab = download.tab { download.follow(tab) }
   }
 
   func windowDidResignKey(_ notification: Notification) {
-    guard shownTab != nil else { return }
+    guard isOpen else { return }
     closedAt = ProcessInfo.processInfo.systemUptime
     hide()
   }
@@ -78,18 +99,23 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
   // MARK: Rows
 
   func refresh() {
-    guard let tab = shownTab else { return }
-    let download = tab.download
-    let title = download.isAboutThisPage ? nil : download.info?.title
-    name.stringValue = title ?? VideoInfo.clean(tab.page.title ?? "")
-    if name.stringValue.isEmpty { name.stringValue = tab.page.url?.host ?? "Video" }
+    guard isOpen else { return }
+    let tab = shownTab ?? shownDownload?.tab
+    let title = item?.title ?? (shownDownload?.isAboutThisPage == false ? shownDownload?.info?.title : nil)
+    name.stringValue = title ?? VideoInfo.clean(tab?.page.title ?? "")
+    if name.stringValue.isEmpty { name.stringValue = tab?.page.url?.host ?? "Video" }
     name.toolTip = name.stringValue
-    speed.show()
-    let floats = tab.video?.floating == true
-    float.set(floats ? "Put Back" : "Float on Top", symbol: floats ? "pip.exit" : "pip.enter")
-    float.isEnabled = tab.video != nil
-    showDownload(download)
+    speed.isHidden = shownTab == nil
+    float.isHidden = shownTab == nil
+    if let shownDownload { showDownload(shownDownload) } else { showTools(tab) }
     arrange()
+  }
+
+  private func showTools(_ tab: Tab?) {
+    speed.show()
+    let floats = tab?.video?.floating == true
+    float.set(floats ? "Put Back" : "Float on Top", symbol: floats ? "pip.exit" : "pip.enter")
+    float.isEnabled = tab?.video != nil
   }
 
   private func showDownload(_ download: VideoDownload) {
@@ -128,9 +154,13 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     case .looking:
       return [PanelLine("Looking for qualities…", spins: true)]
     case .choices:
-      return [PanelLine("Download", symbol: "arrow.down.to.line")] + (download.info?.choices ?? []).map { choice in
+      return [PanelLine(download.link != nil && item?.video != nil ? "Replace with" : "Download", symbol: "arrow.down.to.line")] + (download.info?.choices ?? []).map { choice in
         let size = choice.size.map(sizeText) ?? ""
-        let row = PanelRow(choice.name, tag: choice.isBest ? "Best for Mac" : "", detail: size) { [weak download] in download?.save(choice) }
+        let isSaved = item?.video.map { $0.isSound ? choice.isSound : !choice.isSound && $0.quality == "\(choice.quality)p" } == true
+        let row = PanelRow(choice.name, symbol: isSaved ? "checkmark" : nil, tag: isSaved ? "Saved" : choice.isBest ? "Best for Mac" : "", isBest: choice.isBest, detail: size) { [weak self, weak download] in
+          if download?.link != nil { self?.hide() } // The card shows the rest
+          if !isSaved || download?.link == nil { download?.save(choice) }
+        }
         row.toolTip = size.isEmpty || choice.isExact ? nil : "About \(size)"
         return row
       }
@@ -164,34 +194,32 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     }
   }
 
-  /// The top edge stays where it is.
+  /// The top edge stays where it is, unless the screen ends below.
   private func arrange() {
     let left = Style.gap, width = VideoPanel.width - 2 * Style.gap
     var y = Style.gap
     let height = name.intrinsicContentSize.height
     name.frame = NSRect(x: 2 * Style.gap, y: y + (Style.control - height) / 2, width: width - 2 * Style.gap, height: height)
     y += Style.control
-    for row in [speed, float] as [NSView] {
+    for row in [speed, float] as [NSView] where !row.isHidden {
       row.frame = NSRect(x: left, y: y, width: width, height: Style.control)
       y += Style.control
     }
-    line.frame = NSRect(x: 0, y: y + Style.gap, width: VideoPanel.width, height: 1)
-    y += 2 * Style.gap + 1
     for part in parts {
       let height = (part as? PanelLine)?.height(for: width) ?? (part is ProgressLine ? ProgressLine.height : Style.control)
       part.frame = NSRect(x: left, y: y, width: width, height: height)
       y += height
     }
     y += Style.gap
-    let top = frame.maxY
-    setFrame(NSRect(x: frame.minX, y: top - y, width: VideoPanel.width, height: y), display: true)
+    let lowest = (parent?.screen?.visibleFrame.minY).map { $0 + Style.gap } ?? -.infinity
+    setFrame(NSRect(x: frame.minX, y: max(lowest, top - y), width: VideoPanel.width, height: y), display: true)
     invalidateShadow()
   }
 
   // MARK: Keys
 
   private var controls: [NSView] { // In the order they are on screen
-    ([speed, float] + parts).flatMap { view -> [NSView] in view is PanelRow ? [view] : view.subviews.filter { $0 is PanelButton } }
+    ((shownTab == nil ? [] : [speed, float]) + parts).flatMap { view -> [NSView] in view is PanelRow ? [view] : view.subviews.filter { $0 is PanelButton } }
       .filter { ($0 as? NSControl)?.isEnabled == true }
   }
 
@@ -214,7 +242,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
   /// The same ones as in the page. See media.js.
   private func useShortcut(_ event: NSEvent) -> Bool {
     let held = event.modifierFlags.intersection([.option, .command, .control, .shift]), changesSpeed = [43, 47].contains(event.keyCode)
-    guard held == .option || changesSpeed && held == [.option, .shift], changesSpeed || [29, 35, 2].contains(event.keyCode) else { return false }
+    guard held == .option || changesSpeed && held == [.option, .shift], shownTab != nil ? changesSpeed || [29, 35].contains(event.keyCode) : event.keyCode == 2 else { return false }
     if event.isARepeat, !changesSpeed { return true }
     switch event.keyCode {
     case 47: browser.changeSpeed(by: 0.25) // >
@@ -222,10 +250,10 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     case 29: browser.changeSpeed(by: 0)
     case 35: if float.isEnabled { float.performClick(nil) } // P
     default: // D
-      switch shownTab?.download.state {
+      switch shownDownload?.state {
       case .idle, .failed:
         usesKeys = true
-        shownTab?.download.look()
+        shownDownload?.look()
       default: focusDownload()
       }
     }
@@ -295,9 +323,9 @@ final class PanelRow: NSButton {
   let isBest: Bool
   override var isEnabled: Bool { didSet { showState() } }
 
-  init(_ text: String, symbol: String? = nil, tag: String = "", detail: String = "", keys: String = "", _ run: @escaping () -> Void) {
+  init(_ text: String, symbol: String? = nil, tag: String = "", isBest: Bool = false, detail: String = "", keys: String = "", _ run: @escaping () -> Void) {
     self.run = run
-    isBest = !tag.isEmpty
+    self.isBest = isBest
     super.init(frame: .zero)
     title = ""
     isBordered = false
@@ -545,8 +573,8 @@ final class SpeedRow: BarView {
   }
 }
 
-/// The button of the video tools. It also shows how the tab's download is going.
-final class VideoButton: OpenerButton {
+/// It also shows how the tab's download is going.
+final class DownloadButton: OpenerButton {
   enum Mark: Equatable { case none, progress(Double), done, failed }
   private let track = CALayer(), fill = CALayer(), dot = CALayer()
   private let tick = CAShapeLayer()
@@ -577,8 +605,8 @@ final class VideoButton: OpenerButton {
   }
 
   init(_ target: AnyObject, _ action: Selector) {
-    super.init("play.rectangle", "Video Tools", target, action)
-    setAccessibilityLabel("Video Tools")
+    super.init("arrow.down.to.line", "Download", target, action)
+    setAccessibilityLabel("Download")
     track.backgroundColor = NSColor(white: 1, alpha: 0.25).cgColor
     fill.backgroundColor = Style.text.cgColor
     track.frame = CGRect(x: 5, y: 24, width: 18, height: 2)
@@ -600,10 +628,12 @@ final class VideoButton: OpenerButton {
   required init?(coder: NSCoder) { fatalError() }
 }
 
-/// A short message over the lower right of the page. It takes no clicks and no keys.
+/// A short message over the lower right of the page. It takes no clicks and no keys, except for Undo.
 final class Toast: BarView {
   private let text = NSTextField(labelWithString: "")
   private var count = 0
+  private var undo: (() -> Void)?
+  private lazy var button = NSButton(title: "Undo", target: self, action: #selector(clicked))
   private var standing: String? // One that stays, and comes back after a short one
 
   init() {
@@ -615,27 +645,44 @@ final class Toast: BarView {
     text.textColor = Style.text
     text.lineBreakMode = .byTruncatingMiddle
     addSubview(text)
+    button.isBordered = false
+    button.attributedTitle = NSAttributedString(string: "Undo", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: Style.text])
+    button.wantsLayer = true
+    button.layer?.cornerRadius = 6
+    button.layer?.backgroundColor = Style.chosen.cgColor
+    addSubview(button)
     autoresizingMask = [.minXMargin, .maxYMargin]
     isHidden = true
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func hitTest(_ point: NSPoint) -> NSView? { undo != nil && super.hitTest(point) === button ? button : nil }
 
-  func show(_ message: String, stays: Bool, ends: Bool, in content: NSView) {
+  @objc private func clicked() {
+    let undo = undo
+    self.undo = nil
+    isHidden = true
+    undo?()
+  }
+
+  func show(_ message: String, stays: Bool, ends: Bool, undo: (() -> Void)? = nil, in content: NSView) {
     if stays { standing = message } else if ends { standing = nil }
     count += 1
     let shown = count
+    self.undo = undo
+    button.isHidden = undo == nil
+    let end = undo == nil ? 0 : 56.0
     text.stringValue = message
     let size = text.intrinsicContentSize
-    let width = min(320, content.bounds.width - 4 * Style.gap, ceil(size.width) + 3 * Style.gap)
+    let width = min(320, content.bounds.width - 4 * Style.gap, ceil(size.width) + 4 + 3 * Style.gap + end)
     frame = NSRect(x: content.bounds.width - width - 2 * Style.gap, y: 2 * Style.gap, width: width, height: Style.control + Style.gap)
-    text.frame = NSRect(x: 1.5 * Style.gap, y: (frame.height - size.height) / 2, width: width - 3 * Style.gap, height: size.height)
+    text.frame = NSRect(x: 1.5 * Style.gap, y: (frame.height - size.height) / 2, width: width - 3 * Style.gap - end, height: size.height)
+    button.frame = NSRect(x: width - 52 - Style.gap, y: (frame.height - 24) / 2, width: 52, height: 24)
     content.addSubview(self, positioned: .above, relativeTo: nil) // Also above a tab that came later
     isHidden = false
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     guard !stays else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak content] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 4 : 8)) { [weak self, weak content] in
       guard let self, shown == self.count else { return }
       if let standing, let content { show(standing, stays: true, ends: false, in: content) } else { isHidden = true }
     }

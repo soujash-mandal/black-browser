@@ -29,6 +29,7 @@ struct SavedVideo: Equatable, Sendable {
 
   /// Such as youtube.com, for all of its addresses.
   static func site(of page: URL?) -> String {
+    if let page, Collections.youTubeID(page) != nil { return "youtube.com" } // Also for youtu.be
     var site = SiteIcon.site(of: page?.host)
     if site.hasPrefix("m."), site.dropFirst(2).contains(".") { site.removeFirst(2) } // For phones
     site = site.replacingOccurrences(of: #"[/:]"#, with: "-", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: "."))
@@ -66,7 +67,8 @@ struct SavedVideo: Equatable, Sendable {
 
   /// It can be put back from the Trash, so this doesn't ask first.
   static func moveToTrash(_ video: SavedVideo) {
-    NSWorkspace.shared.recycle([video.file]) { _, _ in DispatchQueue.main.async { tellChanged() } }
+    _ = try? Collections.trash(video.file)
+    tellChanged()
   }
 
   // MARK: Pictures

@@ -2,7 +2,7 @@ import AppKit
 import VideoToolbox
 import WebKit
 
-/// The video download of one tab: finds the qualities, then saves one of them with yt-dlp, a separate program.
+/// The video download of one tab, or of one saved link: finds the qualities, then saves one of them with yt-dlp, a separate program.
 /// It carries on when its tab is closed or shows another page.
 @MainActor final class VideoDownload {
   /// One address to try. Those of the video itself, and not of a page, need the headers that the page would send.
@@ -28,14 +28,17 @@ import WebKit
     didSet {
       if isRunning { VideoDownload.running.insert(ObjectIdentifier(self)) } else { VideoDownload.running.remove(ObjectIdentifier(self)) }
       browser?.showVideoTools()
+      onChange()
     }
   }
+  var onChange: () -> Void = {} // For the card that shows it
   private static var running: Set<ObjectIdentifier> = []
   static var isAnyRunning: Bool { !running.isEmpty }
-  private(set) var timeLeft = "" { didSet { if timeLeft != oldValue { browser?.showVideoTools() } } } // Such as "2 min left"
+  private(set) var timeLeft = "" { didSet { if timeLeft != oldValue { browser?.showVideoTools(); onChange() } } } // Such as "2 min left"
   private(set) var info: VideoInfo?
   var isSeen = true // If the panel has shown how it ended
   weak var tab: Tab?
+  var link: String? // The saved link this is for, when it doesn't belong to a tab
   weak var browser: Browser?
   private var pages: [Candidate] = [] // The page and the frame with the player
   private var sources = Task<[Candidate], Never> { [] } // Where the page loaded its video from
@@ -66,16 +69,17 @@ import WebKit
 
   /// Finds the qualities of the video that is on the page now.
   func look() {
-    guard let tab, !isRunning, let page = tab.page.url else { return }
+    let saved = link.flatMap(Collections.shared.link)?.link?.address
+    guard !isRunning, let page = saved ?? tab?.page.url else { return }
     stopJob()
     let turn = turn
     guard VideoDownload.find("yt-dlp") != nil, VideoDownload.find("ffmpeg") != nil else {
       return state = .failed("Saving videos needs two free programs, yt-dlp and ffmpeg. Run the command in Terminal, then try again.", needsInstall: true)
     }
-    let frame = tab.video.flatMap { $0.frame.isMainFrame ? nil : $0.frame.request.url }
+    let frame = tab?.video.flatMap { $0.frame.isMainFrame ? nil : $0.frame.request.url }
     pages = [page, frame].compactMap { $0 }.map { Candidate(address: $0) }
-    sources = Task { await Media.sources(in: tab) } // Read now, as the tab may show another page by the time they are needed
-    address = VideoDownload.place(of: tab)
+    sources = Task { [tab] in if let tab { await Media.sources(in: tab) } else { [] } } // Read now, as the tab may show another page by the time they are needed
+    address = tab.flatMap(VideoDownload.place)
     hasMoved = false
     info = nil
     state = .looking
@@ -114,8 +118,9 @@ import WebKit
       case .success(let file):
         let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
         isSeen = tab != nil && browser?.isShowing(self) == true
+        Collections.shared.add(file, from: pages.first?.address, title: info.title, link: link)
         state = .saved(file, size)
-        if tab == nil { browser?.showNote("Saved \(file.lastPathComponent) to Saved Videos") }
+        if tab == nil { browser?.showNote("Saved \(file.lastPathComponent)") }
       case .failure(let problem): fail(problem)
       }
     }
@@ -125,7 +130,7 @@ import WebKit
     isSeen = tab != nil && browser?.isShowing(self) == true
     let text = problem.text(for: pages.first?.address)
     state = .failed(text, needsInstall: false)
-    if tab == nil { browser?.showNote(text) }
+    if tab == nil, browser?.isShowing(self) != true { browser?.showNote(text) }
   }
 
   /// Back to the qualities.
@@ -262,7 +267,6 @@ import WebKit
       var url = Download.freeName(for: choice.fileName(info.title, (file as NSString).pathExtension), in: try VideoLibrary.folder(for: pages.first?.address))
       try FileManager.default.moveItem(at: job.folder.appendingPathComponent(file), to: url)
       Download.markAsFromWeb(&url)
-      VideoLibrary.tellChanged()
       return .success(url)
     } catch {
       NSLog("Video could not be moved to its folder: %@", "\(error)")

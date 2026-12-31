@@ -1,22 +1,23 @@
 import WebKit
 
-/// The app's own pages, such as simple-browser://videos. WebKit loads an empty page for each, so its tab, address, Back and Forward
+/// The app's own pages, such as simple-browser://collections. WebKit loads an empty page for each, so its tab, address, Back and Forward
 /// work as for any other. The app shows a view of its own over it.
 enum OwnPage: String {
-  case videos, history
+  case collections, history
   static let scheme = "simple-browser"
 
   init?(_ url: URL?) {
     guard let url, OwnPage.has(url), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), ["", "/"].contains(parts.path),
-          parts.query == nil, parts.fragment == nil, parts.user == nil, parts.port == nil, let page = OwnPage(rawValue: parts.host?.lowercased() ?? "") else { return nil }
+          parts.query == nil, parts.fragment == nil, parts.user == nil, parts.port == nil, let name = parts.host?.lowercased(),
+          let page = name == "videos" ? OwnPage.collections : OwnPage(rawValue: name) else { return nil } // The old name of that page
     self = page
   }
 
   static func has(_ url: URL?) -> Bool { url?.scheme?.lowercased() == scheme }
 
   var url: URL { URL(string: "\(OwnPage.scheme)://\(rawValue)")! }
-  var title: String { self == .videos ? "Saved Videos" : "History" }
-  var icon: NSImage? { NSImage(systemSymbolName: self == .videos ? "play.rectangle" : "clock", accessibilityDescription: nil) }
+  var title: String { self == .collections ? "Collections" : "History" }
+  var icon: NSImage? { NSImage(systemSymbolName: self == .collections ? "rectangle.stack" : "clock", accessibilityDescription: nil) }
 }
 
 /// What is shown over one of these pages.

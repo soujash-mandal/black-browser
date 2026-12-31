@@ -98,7 +98,8 @@ import AppKit
       item("New Window", #selector(newWindow(_:)), "n"),
       .separator(),
       history,
-      item("Saved Videos", #selector(Browser.openVideos(_:)), "j"),
+      item("Collections", #selector(Browser.openCollections(_:)), "j"),
+      item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
       item("Downloads", #selector(showDownloads(_:)), ""),
       item("Clear History…", #selector(clearHistory(_:)), ""),
       .separator(),
@@ -150,6 +151,7 @@ import AppKit
         item("New Window", #selector(newWindow(_:)), "n"),
         item("New Tab", #selector(Browser.newTab(_:)), "t"),
         item("Open Address", #selector(Browser.focusAddress(_:)), "l"),
+        item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
         item("Close Tab", #selector(Browser.closeTab(_:)), "w"),
       ]),
       ("Edit", [
@@ -166,7 +168,7 @@ import AppKit
       ("View", [
         item("Reload", #selector(Browser.reloadPage(_:)), "r"),
         item("Block Ads on This Site", #selector(Browser.toggleAds(_:)), ""),
-        item("Saved Videos", #selector(Browser.openVideos(_:)), "j"),
+        item("Collections", #selector(Browser.openCollections(_:)), "j"),
         .separator(),
         item("Actual Size", #selector(Browser.resetZoom(_:)), "0"),
         item("Zoom In", #selector(Browser.zoomIn(_:)), "+"),

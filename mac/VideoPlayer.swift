@@ -21,6 +21,9 @@ import AppKit
     if new != all { all = new }
   }
 
+  /// For the same video in another quality.
+  static func move(from old: SavedVideo, to new: SavedVideo) { if let place = all[name(old)] { all[name(new)] = place } }
+
   static func clear() {
     all = [:]
     VideoLibrary.tellChanged()
@@ -108,7 +111,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
   private let over = BarView() // Everything that fades
   private let top = Shade(fromTop: true), bottom = Shade(fromTop: false)
   private let name: NSTextField, about: NSTextField
-  private let time = NSTextField(labelWithString: "")
+  let time = NSTextField(labelWithString: "")
   private let message = NSTextField(wrappingLabelWithString: "")
   private let note = NSImageView()
   private let bubble = BarView(NSColor(white: 0.1, alpha: 0.9)), bubbleTime = NSTextField(labelWithString: "")
@@ -180,7 +183,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     note.contentTintColor = Style.dim
     note.isHidden = !video.isSound
     [float, whole].forEach { $0.isHidden = video.isSound }
-    volume.alphaValue = 0
+    volume.isHidden = true
     for view in [top, bottom, back, name, about, line, play, less, more, sound, volume, time, speed, float, whole, bubble] as [NSView] { over.addSubview(view) }
     [picture, note, message, over].forEach(addSubview)
 
@@ -417,8 +420,10 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
   private func openVolume(_ open: Bool) {
     guard open != volumeIsOpen else { return }
     volumeIsOpen = open
-    needsLayout = true
-    animate { self.volume.animator().alphaValue = open ? 1 : 0; self.layoutSubtreeIfNeeded() }
+    needsLayout = true // Not animated: another layout on the way could leave the line without a width
+    volume.isHidden = !open
+    volume.alphaValue = 0
+    if open { animate { self.volume.animator().alphaValue = 1 } }
   }
 
   private func animate(_ change: () -> Void) {
@@ -559,7 +564,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     if message.isHidden { for button in [less!, more!] { button.isHidden = width < 520 } }
     var x = side - 7
     for button in [play!, less!, more!, sound!] where !button.isHidden { button.frame.origin = NSPoint(x: x, y: row); x += size + Style.gap }
-    volume.frame = NSRect(x: x - 6, y: row + (size - 20) / 2, width: volumeIsOpen ? 84 : 0, height: 20)
+    volume.frame = NSRect(x: x - 6, y: row + (size - 20) / 2, width: 84, height: 20)
     if volumeIsOpen { x += 84 }
     let text = time.intrinsicContentSize
     time.frame = NSRect(x: x, y: row + (size - text.height) / 2, width: ceil(text.width) + 8, height: text.height)
