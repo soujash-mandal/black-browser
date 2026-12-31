@@ -5,11 +5,12 @@
   <key>CFBundleExecutable</key><string>Simple Browser</string>
   <!-- The app's earlier name. macOS keeps cookies and sign-ins under it, so changing it would lose them. -->
   <key>CFBundleIdentifier</key><string>local.black-browser</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleName</key><string>Simple Browser</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <!-- Both go up with every new build that is put to use. -->
-  <key>CFBundleShortVersionString</key><string>0.1.5</string>
-  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>0.1.7</string>
+  <key>CFBundleVersion</key><string>7</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key>

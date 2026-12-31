@@ -24,6 +24,7 @@ import WebKit
   private static let staysValid: TimeInterval = 600 // After some time, sites no longer accept the addresses that they gave
 
   private(set) var state = State.idle { didSet { browser?.showVideoTools() } }
+  private(set) var timeLeft = "" { didSet { if timeLeft != oldValue { browser?.showVideoTools() } } } // Such as "2 min left"
   private(set) var info: VideoInfo?
   var isSeen = true // If the panel has shown how it ended
   weak var tab: Tab?
@@ -132,6 +133,7 @@ import WebKit
 
   private func stopJob() {
     turn += 1
+    timeLeft = ""
     job?.stop()
     job = nil
   }
@@ -231,18 +233,19 @@ import WebKit
     ], files: [known: info.json])
     self.job = job
     defer { job.removeFolder() }
-    var file: String?, problem = "", done: [String: Double] = [:]
+    var file: String?, problem = "", done: [String: Double] = [:], clock = TimeLeft()
     _ = await job.run { [weak self] line in
       if line.hasPrefix("FILE ") { file = (String(line.dropFirst(5)) as NSString).lastPathComponent }
       else if VideoDownload.isError(line) { problem = line }
       guard let self, turn == self.turn, isRunning else { return }
-      if line.hasPrefix("FINISHING") { state = .finishing(choice) }
+      if line.hasPrefix("FINISHING") { state = .finishing(choice); timeLeft = "" }
       let words = line.split(separator: " ")
       if words.count == 3, words[0] == "PROGRESS", let percent = Double(words[2].dropLast()) {
         done[String(words[1])] = percent / 100
         let now = choice.progress(done)
-        if now >= 1 { state = .finishing(choice) }
+        if now >= 1 { state = .finishing(choice); timeLeft = ""; return }
         else if case .saving(_, let before) = state, Int(now * 100) > Int(before * 100) { state = .saving(choice, now) } // Never back
+        if let size = choice.size, case .saving = state { timeLeft = clock.update(now * Double(size), of: Double(size), at: ProcessInfo.processInfo.systemUptime) }
       }
     }
     guard turn == self.turn else { return .failure(.other) }
@@ -397,6 +400,38 @@ import WebKit
       while running.contains(where: \.process.isRunning), Date() < limit { usleep(20_000) }
       running.forEach { $0.end(); $0.removeFolder() }
     }
+  }
+}
+
+/// How long the rest of a download takes, from its speed over the last 20 seconds.
+struct TimeLeft {
+  private var steps: [(time: Double, bytes: Double)] = []
+  private var seconds: Double?
+  private var least = Double.infinity // Since it last went up
+  private var updated = 0.0
+  private var text = ""
+
+  /// Empty for the first three seconds. It changes at most once a second.
+  mutating func update(_ bytes: Double, of size: Double, at time: Double) -> String {
+    if bytes > steps.last?.bytes ?? -1 { steps.append((time, bytes)) } // Several small steps can look the same, as they are rounded
+    while steps.count > 2, time - steps[1].time > 20 { steps.removeFirst() }
+    guard let first = steps.first, let last = steps.last, last.time - first.time >= 3, time - updated >= 1 else { return text }
+    let new = max(0, (size - last.bytes) / ((last.bytes - first.bytes) / (last.time - first.time)) - (time - last.time))
+    seconds = seconds.map { ($0 - (time - updated)) * 0.7 + new * 0.3 } ?? new // Follows a new speed little by little
+    updated = time
+    if seconds! < least || seconds! > least * 1.15 { // It goes up only when it really takes longer, and not back and forth
+      least = seconds!
+      text = TimeLeft.text(least)
+    }
+    return text
+  }
+
+  static func text(_ seconds: Double) -> String {
+    let fives = max(1, Int((seconds / 5).rounded())) * 5
+    if fives < 60 { return "\(fives) sec left" }
+    let minutes = max(1, Int((seconds / 60).rounded()))
+    if minutes < 60 { return "\(minutes) min left" }
+    return "\(minutes / 60) hr" + (minutes % 60 == 0 ? "" : " \(minutes % 60) min") + " left"
   }
 }
 

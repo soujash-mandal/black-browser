@@ -6,15 +6,15 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
   private unowned let browser: Browser
   private(set) weak var shownTab: Tab?
   private(set) var closedAt = 0.0 // When a click outside closed it
-  private let back = BarView(Style.front)
+  private let back = BarView() // Clear, over the glass
   private let name = NSTextField(labelWithString: "")
   private let speed: SpeedRow
   private var float: PanelRow!
-  private let line = BarView(NSColor(white: 0.3, alpha: 1))
+  private let line = NSBox()
   private var parts: [NSView] = [] // The rows about the download
   private var shown = "" // What they stand for, so they are made again only when that changes
   private var bar: ProgressLine?
-  private var percent: NSTextField?
+  private var progressLine: PanelLine?
   private var usesKeys = false
 
   init(_ browser: Browser) {
@@ -30,15 +30,12 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     collectionBehavior = [.fullScreenAuxiliary, .transient]
     delegate = self
     setAccessibilityLabel("Video Tools")
-    back.layer?.cornerRadius = Style.radius
-    back.layer?.borderWidth = 1
-    back.layer?.borderColor = NSColor(white: 0.3, alpha: 1).cgColor
-    back.layer?.masksToBounds = true
-    contentView = back
+    contentView = glass(around: back)
+    line.boxType = .separator
     name.font = .systemFont(ofSize: 13, weight: .semibold)
-    name.textColor = Style.text
+    name.textColor = .labelColor
     name.lineBreakMode = .byTruncatingTail
-    float = PanelRow("Float on Top", symbol: "pip.enter") { [weak browser] in browser?.floatVideo(nil) }
+    float = PanelRow("Float on Top", symbol: "pip.enter", keys: "⌥P") { [weak browser] in browser?.floatVideo(nil) }
     [name, speed, float, line].forEach(back.addSubview)
   }
 
@@ -110,7 +107,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
       let hadFocus = usesKeys || parts.contains { ($0 as? PanelLine)?.hasFocus == true || $0 === firstResponder }
       shown = kind
       parts.forEach { $0.removeFromSuperview() }
-      (bar, percent) = (nil, nil)
+      (bar, progressLine) = (nil, nil)
       parts = rows(for: download)
       parts.forEach(back.addSubview)
       if hadFocus { focusDownload() }
@@ -118,14 +115,16 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     }
     if case .saving(_, let progress) = download.state {
       bar?.progress = progress
-      percent?.stringValue = "\(Int(progress * 100))%"
+      progressLine?.setDetail(VideoPanel.text(progress, download.timeLeft))
     }
   }
+
+  static func text(_ progress: Double, _ timeLeft: String) -> String { "\(Int(progress * 100))%" + (timeLeft.isEmpty ? "" : " · " + timeLeft) }
 
   private func rows(for download: VideoDownload) -> [NSView] {
     switch download.state {
     case .idle:
-      return [PanelRow("Download", symbol: "arrow.down.to.line") { [weak download] in download?.look() }]
+      return [PanelRow("Download", symbol: "arrow.down.to.line", keys: "⌥D") { [weak download] in download?.look() }]
     case .looking:
       return [PanelLine("Looking for qualities…", spins: true)]
     case .choices:
@@ -144,7 +143,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
       let bar = ProgressLine()
       bar.progress = ends ? 1 : 0
       self.bar = bar
-      percent = ends ? nil : line.detail
+      progressLine = ends ? nil : line
       return [line, bar]
     case .saved(let file, let size):
       let line = PanelLine("Saved", symbol: "checkmark.circle.fill", color: .systemGreen, detail: sizeText(size), buttons: [
@@ -201,6 +200,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
   }
 
   override func keyDown(with event: NSEvent) {
+    if useShortcut(event) { return }
     switch event.keyCode {
     case 53: hide() // Esc
     case 125, 124: move(1)
@@ -210,12 +210,61 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     }
   }
 
+  /// The same ones as in the page. See media.js.
+  private func useShortcut(_ event: NSEvent) -> Bool {
+    let held = event.modifierFlags.intersection([.option, .command, .control, .shift]), changesSpeed = [43, 47].contains(event.keyCode)
+    guard held == .option || changesSpeed && held == [.option, .shift], changesSpeed || [29, 35, 2].contains(event.keyCode) else { return false }
+    if event.isARepeat, !changesSpeed { return true }
+    switch event.keyCode {
+    case 47: browser.changeSpeed(by: 0.25) // >
+    case 43: browser.changeSpeed(by: -0.25) // <
+    case 29: browser.changeSpeed(by: 0)
+    case 35: if float.isEnabled { float.performClick(nil) } // P
+    default: // D
+      switch shownTab?.download.state {
+      case .idle, .failed:
+        usesKeys = true
+        shownTab?.download.look()
+      default: focusDownload()
+      }
+    }
+    speed.show()
+    return true
+  }
+
   private func move(_ by: Int) {
     let all = controls
     guard !all.isEmpty else { return }
     let now = all.firstIndex { $0 === firstResponder } ?? (by > 0 ? -1 : 0)
     makeFirstResponder(all[(now + by + all.count) % all.count])
   }
+}
+
+/// What menus are made of, so macOS also follows the settings for transparency and contrast.
+@MainActor private func glass(around content: NSView) -> NSView {
+  content.autoresizingMask = [.width, .height]
+  #if compiler(>=6.2) // Older versions of Xcode don't know it
+  if #available(macOS 26, *) {
+    let glass = NSGlassEffectView()
+    glass.cornerRadius = 13
+    glass.contentView = content
+    return glass
+  }
+  #endif
+  let back = NSVisualEffectView()
+  back.material = .menu
+  back.blendingMode = .behindWindow
+  back.state = .active
+  let radius = Style.radius
+  let mask = NSImage(size: NSSize(width: 2 * radius + 1, height: 2 * radius + 1), flipped: false) {
+    NSBezierPath(roundedRect: $0, xRadius: radius, yRadius: radius).fill()
+    return true
+  }
+  mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+  mask.resizingMode = .stretch
+  back.maskImage = mask // Also gives the shadow its shape
+  back.addSubview(content)
+  return back
 }
 
 private func symbol(_ name: String, _ size: CGFloat = 13) -> NSImage? {
@@ -245,7 +294,7 @@ final class PanelRow: NSButton {
   let isBest: Bool
   override var isEnabled: Bool { didSet { showState() } }
 
-  init(_ text: String, symbol: String? = nil, tag: String = "", detail: String = "", _ run: @escaping () -> Void) {
+  init(_ text: String, symbol: String? = nil, tag: String = "", detail: String = "", keys: String = "", _ run: @escaping () -> Void) {
     self.run = run
     isBest = !tag.isEmpty
     super.init(frame: .zero)
@@ -258,7 +307,8 @@ final class PanelRow: NSButton {
     tagText.font = .systemFont(ofSize: 11)
     self.detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     tagText.stringValue = tag
-    self.detail.stringValue = detail
+    self.detail.stringValue = keys.isEmpty ? detail : keys
+    if !keys.isEmpty { self.detail.font = .menuFont(ofSize: 0) } // As in a menu
     [icon, name, tagText, self.detail].forEach(addSubview)
     target = self
     action = #selector(clicked)
@@ -281,11 +331,11 @@ final class PanelRow: NSButton {
   private func showState() {
     layer?.backgroundColor = isEnabled && (hovered || focused) ? NSColor(white: 1, alpha: 0.1).cgColor : nil
     layer?.borderWidth = focused ? 1 : 0
-    layer?.borderColor = Style.dim.cgColor
-    name.textColor = isEnabled ? Style.text : Style.dim.withAlphaComponent(0.5)
+    layer?.borderColor = NSColor(white: 1, alpha: 0.5).cgColor
+    name.textColor = isEnabled ? .labelColor : .tertiaryLabelColor
     icon.contentTintColor = name.textColor
-    tagText.textColor = Style.dim
-    detail.textColor = Style.dim
+    tagText.textColor = .secondaryLabelColor
+    detail.textColor = .secondaryLabelColor
   }
 
   override func layout() {
@@ -322,6 +372,7 @@ final class PanelButton: IconButton {
     super.init(symbol, label, NSNull(), #selector(clicked), size: size)
     target = self
     focusRingType = .none
+    contentTintColor = .labelColor
     setAccessibilityLabel(label)
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -333,7 +384,7 @@ final class PanelButton: IconButton {
   override func resignFirstResponder() -> Bool { showFocus(false); return true }
   private func showFocus(_ on: Bool) {
     layer?.borderWidth = on ? 1 : 0
-    layer?.borderColor = Style.dim.cgColor
+    layer?.borderColor = NSColor(white: 1, alpha: 0.5).cgColor
   }
   override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { nextResponder?.keyDown(with: event) } }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -341,14 +392,14 @@ final class PanelButton: IconButton {
 
 /// A row that only says something, with small buttons at its end.
 final class PanelLine: BarView {
-  let detail = NSTextField(labelWithString: "")
+  private let detail = NSTextField(labelWithString: "")
   private let icon = NSImageView()
   private let name: NSTextField
   private let spinner: NSProgressIndicator?
   private let buttons: [PanelButton]
   private let wraps: Bool
 
-  init(_ text: String, symbol name: String? = nil, color: NSColor = Style.text, detail: String = "", spins: Bool = false, wraps: Bool = false, buttons: [PanelButton] = []) {
+  init(_ text: String, symbol name: String? = nil, color: NSColor = .labelColor, detail: String = "", spins: Bool = false, wraps: Bool = false, buttons: [PanelButton] = []) {
     self.name = wraps ? NSTextField(wrappingLabelWithString: text) : NSTextField(labelWithString: text)
     self.buttons = buttons
     self.wraps = wraps
@@ -357,10 +408,10 @@ final class PanelLine: BarView {
     icon.image = name.flatMap { symbol($0) }
     icon.contentTintColor = color
     self.name.font = .systemFont(ofSize: 13)
-    self.name.textColor = Style.text
+    self.name.textColor = .labelColor
     self.name.isSelectable = false
     self.detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-    self.detail.textColor = Style.dim
+    self.detail.textColor = .secondaryLabelColor
     self.detail.alignment = .right
     self.detail.stringValue = detail
     ([icon, self.name, self.detail] + buttons).forEach(addSubview)
@@ -372,6 +423,12 @@ final class PanelLine: BarView {
     }
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  func setDetail(_ text: String) {
+    guard detail.stringValue != text else { return }
+    detail.stringValue = text
+    needsLayout = true
+  }
 
   var hasFocus: Bool { buttons.contains { $0 === window?.firstResponder } }
 
@@ -395,7 +452,7 @@ final class PanelLine: BarView {
     }
     if buttons.isEmpty { right -= Style.gap }
     let height = detail.intrinsicContentSize.height
-    let width: CGFloat = detail.stringValue.isEmpty ? 0 : 88
+    let width = detail.stringValue.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width) + 4
     detail.frame = NSRect(x: right - width, y: (Style.control - height) / 2, width: width, height: height)
     let size = wraps ? textSize(bounds.width) : name.intrinsicContentSize
     name.frame = NSRect(x: textStart, y: wraps ? 6 : (Style.control - size.height) / 2, width: max(0, detail.frame.minX - textStart), height: ceil(size.height))
@@ -405,7 +462,7 @@ final class PanelLine: BarView {
 /// How far a download is.
 final class ProgressLine: BarView {
   static let height: CGFloat = 12
-  private let track = BarView(NSColor(white: 1, alpha: 0.15)), fill = BarView(Style.text)
+  private let track = BarView(NSColor(white: 1, alpha: 0.15)), fill = BarView(NSColor(white: 1, alpha: 0.85))
   var progress = 0.0 { didSet { needsLayout = true; setAccessibilityValue(progress) } }
 
   init() {
@@ -432,20 +489,23 @@ final class SpeedRow: BarView {
   private unowned let browser: Browser
   private let icon = NSImageView()
   private let name = NSTextField(labelWithString: "Speed")
+  private let keys = NSTextField(labelWithString: "⌥<  ⌥>")
   private let speed = NSTextField(labelWithString: "")
   private var slower, faster, normal: PanelButton!
 
   init(_ browser: Browser) {
     self.browser = browser
     super.init()
-    slower = PanelButton("minus", "Slower (Option+<)", size: 12) { [weak self] in self?.change(-0.25) }
-    faster = PanelButton("plus", "Faster (Option+>)", size: 12) { [weak self] in self?.change(0.25) }
-    normal = PanelButton("arrow.counterclockwise", "Normal Speed (Option+0)", size: 12) { [weak self] in self?.change(0) }
+    slower = PanelButton("minus", "Slower (⌥<)", size: 12) { [weak self] in self?.change(-0.25) }
+    faster = PanelButton("plus", "Faster (⌥>)", size: 12) { [weak self] in self?.change(0.25) }
+    normal = PanelButton("arrow.counterclockwise", "Normal Speed (⌥0)", size: 12) { [weak self] in self?.change(0) }
     icon.image = symbol("gauge.with.dots.needle.67percent")
     name.font = .systemFont(ofSize: 13)
+    keys.font = .menuFont(ofSize: 0)
+    keys.setAccessibilityElement(false) // The buttons say it
     speed.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     speed.alignment = .center
-    [icon, name, slower, speed, faster, normal].forEach(addSubview)
+    [icon, name, keys, slower, speed, faster, normal].forEach(addSubview)
     show()
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -461,8 +521,9 @@ final class SpeedRow: BarView {
     faster.isEnabled = now.map { $0 < Media.speeds.upperBound } ?? false
     normal.isEnabled = now.map { $0 != 1 } ?? false
     speed.stringValue = (now ?? 1).formatted(.number.precision(.fractionLength(0...2))) + "×"
-    name.textColor = now == nil ? Style.dim.withAlphaComponent(0.5) : Style.text
+    name.textColor = now == nil ? .tertiaryLabelColor : .labelColor
     speed.textColor = name.textColor
+    keys.textColor = now == nil ? .tertiaryLabelColor : .secondaryLabelColor
     icon.contentTintColor = name.textColor
   }
 
@@ -477,7 +538,9 @@ final class SpeedRow: BarView {
     x -= 48
     speed.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: 48, height: height)
     slower.frame.origin = NSPoint(x: x - Style.control, y: 0)
-    name.frame = NSRect(x: textStart, y: speed.frame.minY, width: max(0, slower.frame.minX - textStart), height: height)
+    name.frame = NSRect(x: textStart, y: speed.frame.minY, width: ceil(name.intrinsicContentSize.width) + 4, height: height)
+    let size = keys.intrinsicContentSize
+    keys.frame = NSRect(x: name.frame.maxX + Style.gap / 2, y: (bounds.height - size.height) / 2, width: ceil(size.width) + 4, height: size.height)
   }
 }
 

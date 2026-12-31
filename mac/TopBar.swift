@@ -319,12 +319,11 @@ private final class FieldIcon: NSImageView {
   override func mouseDown(with event: NSEvent) { sendAction(action, to: target) }
 }
 
-/// Back, forward, reload, the address, the video tools, Copy for AI and the menu.
+/// Back, forward, reload, the address, the video tools and the menu.
 final class AddressRow: BarView {
   let back, forward: IconButton
   let reload: ReloadButton
   let address = NSTextField()
-  let copy = NSButton(title: "", target: nil, action: nil)
   let menuButton: MenuButton
   let video: VideoButton // Hidden while there is no video and no download
   let field = BarView(Style.back)
@@ -356,22 +355,9 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    copy.isBordered = false
-    copy.wantsLayer = true
-    copy.layer?.backgroundColor = Style.back.cgColor
-    copy.layer?.cornerRadius = Style.radius
-    copy.toolTip = "Copy what this tab shows as text, to paste into an AI chat"
-    copy.target = browser
-    copy.action = #selector(Browser.copyForAI(_:))
-    [back, forward, reload, field, video, copy, menuButton].forEach(addSubview)
-    showCopy("Copy for AI")
+    [back, forward, reload, field, video, menuButton].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
-
-  func showCopy(_ text: String) {
-    copy.attributedTitle = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.text])
-    needsLayout = true
-  }
 
   /// Cmd+Return opens what is typed in a new tab.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -389,12 +375,10 @@ final class AddressRow: BarView {
       button.frame.origin = NSPoint(x: x, y: Style.gap)
       x += Style.control + Style.gap
     }
-    let copyWidth = ceil(copy.attributedTitle.size().width) + 3 * Style.gap
     menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: Style.gap)
-    copy.frame = NSRect(x: menuButton.frame.minX - copyWidth - Style.gap, y: Style.gap, width: copyWidth, height: Style.control)
     let height = address.intrinsicContentSize.height
-    video.frame.origin = NSPoint(x: copy.frame.minX - Style.control - Style.gap, y: Style.gap)
-    let right = (video.isHidden ? copy : video).frame.minX - Style.gap
+    video.frame.origin = NSPoint(x: menuButton.frame.minX - Style.control - Style.gap, y: Style.gap)
+    let right = (video.isHidden ? menuButton : video).frame.minX - Style.gap
     field.frame = NSRect(x: x, y: Style.gap, width: max(0, right - x), height: Style.control)
     icon.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16)
     let start = icon.frame.maxX + Style.gap

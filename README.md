@@ -56,15 +56,15 @@ If a site doesn't work, turn off **View > Block Ads on This Site**. That is reme
 
 ## Video tools
 
-A button with a play symbol shows next to **Copy for AI** while the page has a video. It opens a small panel:
+A button with a play symbol shows at the right of the address while the page has a video. It opens a small panel:
 
 - **Speed:** from 0.25× to 3×. It stays for the next videos on the same page.
 - **Float on Top:** a small window that stays above other tabs and apps.
 - **Download:** shows the qualities that the video has, with their sizes. Click one to save it to Downloads as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime.
 
-You can close the panel while a video is being saved. The button shows how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to see the file in Finder or to stop the download.
+You can close the panel while a video is being saved. The panel shows how long it still takes, and the button how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to see the file in Finder or to stop the download.
 
-The shortcuts work after you click the page, but not while you type. They do nothing on a page without a video. Option+D doesn't work while the video fills the screen.
+The shortcuts work in the panel, and after you click the page, but not while you type. They do nothing on a page without a video. Option+D doesn't work while the video fills the screen.
 
 Downloads need [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg: `brew install yt-dlp ffmpeg`. It works on the sites that yt-dlp knows, and on most others by the video's own address. Live and copy-protected videos can't be saved.
 yt-dlp gets the addresses of the page and its video, but not your sign-ins, so videos that need an account can't be saved either.
@@ -72,7 +72,7 @@ Save only videos that you have the right to save.
 
 ## Copy for AI
 
-**Copy for AI** puts a short text description of the current tab on the clipboard, to paste into any AI chat instead of a screenshot.
+**Cmd+Shift+C**, or **Copy Page for AI** in the menu with three dots, puts a short text description of the current tab on the clipboard, to paste into any AI chat instead of a screenshot.
 It has the page's title and address, the last thing you clicked, any text you selected, and what is on screen.
 
 Text typed into fields is left out, as are sign-in tokens in addresses. Anything else on the page is included, so check it before you share it.

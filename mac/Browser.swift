@@ -59,7 +59,6 @@ final class BrowserWindow: NSWindow {
   var onClose: () -> Void = {}
   var clipboard = NSPasteboard.general
   static var dataStore = WKWebsiteDataStore.default()
-  private var copyShown = 0
   private lazy var panel = VideoPanel(self)
   private let toast = Toast()
   let suggestions = SuggestionList()
@@ -220,7 +219,6 @@ final class BrowserWindow: NSWindow {
     row.forward.isEnabled = active.page.canGoForward
     row.reload.isEnabled = canReload
     row.reload.isLoading = active.page.isLoading
-    row.copy.isEnabled = hasPage
     if row.address.currentEditor() == nil { // Not while an address is being typed
       row.address.stringValue = active.typed.isEmpty ? active.page.url?.absoluteString ?? "" : active.typed
     }
@@ -337,11 +335,7 @@ final class BrowserWindow: NSWindow {
         clipboard.setString(text, forType: .string)
         result = "Copied, about \((text.utf16.count + 39) / 40 * 10) tokens" // About 4 characters each
       }
-      row.showCopy(result)
-      copyShown += 1
-      let shown = copyShown
-      try? await Task.sleep(for: .seconds(2.5))
-      if shown == copyShown { row.showCopy("Copy for AI") }
+      showNote(result)
     }
   }
 
@@ -371,6 +365,9 @@ final class BrowserWindow: NSWindow {
     case .failed where !download.isSeen: row.video.mark = .failed
     default: row.video.mark = .none
     }
+    var tip = "Video Tools"
+    if case .saving(let choice, let progress) = download.state { tip = "\(choice.name): \(VideoPanel.text(progress, download.timeLeft))" }
+    if row.video.toolTip != tip { row.video.toolTip = tip }
     let hide = row.video.mark == .none && panel.shownTab == nil && (active.video == nil || history != nil || !active.error.isEmpty)
     if row.video.isHidden != hide { row.video.isHidden = hide; row.needsLayout = true }
     panel.refresh()
