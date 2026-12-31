@@ -1,56 +1,73 @@
 import AppKit
 
-/// The app's logo in the middle of an empty tab. The bar opens, then its cursor blinks. A click on it goes to the address field.
+/// The app's logo in the middle of an empty tab: a globe that pops up, then an S cuts through it. A click on it goes to the address field.
 final class LogoView: NSView {
-  static let size = NSSize(width: 280, height: 98)
+  static let size = NSSize(width: 200, height: 200)
   var onClick: () -> Void = {}
-  private let bar = CAGradientLayer()
-  private let cursor = CALayer()
+  private let globe = CAGradientLayer()
+  private let cut = CAShapeLayer()
+
+  /// The line of the S, from the right edge to the left one. `bend` is the radius of its two curves.
+  static func path(_ middle: CGPoint, bend: CGFloat, reach: CGFloat) -> CGPath {
+    let path = CGMutablePath()
+    path.move(to: CGPoint(x: middle.x + reach, y: middle.y + 2 * bend))
+    path.addArc(center: CGPoint(x: middle.x - bend, y: middle.y + bend), radius: bend, startAngle: .pi / 2, endAngle: 1.5 * .pi, clockwise: false)
+    path.addArc(center: CGPoint(x: middle.x + bend, y: middle.y - bend), radius: bend, startAngle: .pi / 2, endAngle: -.pi / 2, clockwise: true)
+    path.addLine(to: CGPoint(x: middle.x - reach, y: middle.y - 2 * bend))
+    return path
+  }
 
   init() {
     super.init(frame: NSRect(origin: .zero, size: LogoView.size))
     wantsLayer = true
     let middle = CGPoint(x: LogoView.size.width / 2, y: LogoView.size.height / 2)
-    bar.bounds.size = LogoView.size
-    bar.position = middle
-    bar.cornerRadius = LogoView.size.height / 2
-    bar.colors = [NSColor(srgbRed: 0.91, green: 0.91, blue: 0.93, alpha: 1).cgColor, NSColor.white.cgColor] // From the bottom up
-    cursor.bounds.size = CGSize(width: 18, height: 58)
-    cursor.position = CGPoint(x: 56, y: middle.y)
-    cursor.cornerRadius = 9
-    cursor.backgroundColor = NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1).cgColor
-    layer?.addSublayer(bar)
-    layer?.addSublayer(cursor)
+    globe.bounds.size = LogoView.size
+    globe.position = middle
+    globe.cornerRadius = middle.x
+    globe.masksToBounds = true
+    globe.colors = [NSColor(srgbRed: 0.886, green: 0.886, blue: 0.906, alpha: 1).cgColor, NSColor.white.cgColor] // From the bottom up
+    cut.path = LogoView.path(middle, bend: 21.3, reach: middle.x)
+    cut.fillColor = nil
+    cut.strokeColor = .black // Like the page behind it
+    cut.lineWidth = 22
+    globe.addSublayer(cut)
+    layer?.addSublayer(globe)
     setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { fatalError() }
 
   /// Starts from the beginning. With Reduce Motion on, the logo stands still.
   func play() {
-    bar.removeAllAnimations()
-    cursor.removeAllAnimations()
+    globe.removeAllAnimations()
+    cut.removeAllAnimations()
     guard window != nil, !isHiddenOrHasHiddenAncestor, !ReloadButton.reduceMotion else { return }
-    let open = CASpringAnimation(keyPath: "bounds.size.width")
-    open.fromValue = LogoView.size.height // A circle
-    open.toValue = LogoView.size.width
-    open.stiffness = 170
-    open.damping = 20
-    open.duration = open.settlingDuration
-    bar.add(open, forKey: "open")
+    let pop = CASpringAnimation(keyPath: "transform.scale")
+    pop.fromValue = 0.6
+    pop.toValue = 1
+    pop.stiffness = 170
+    pop.damping = 18
+    pop.duration = pop.settlingDuration
+    globe.add(pop, forKey: "pop")
     let fade = CABasicAnimation(keyPath: "opacity")
     fade.fromValue = 0
     fade.duration = 0.2
-    bar.add(fade, forKey: "fade")
-    let blink = CAKeyframeAnimation(keyPath: "opacity")
-    blink.values = [0, 1, 1, 0, 0]
-    blink.keyTimes = [0, 0.12, 0.55, 0.67, 1]
-    blink.duration = 1.2
-    blink.repeatCount = .infinity
-    blink.beginTime = cursor.convertTime(CACurrentMediaTime(), from: nil) + 0.35 // Once the bar is open
-    blink.fillMode = .backwards
-    cursor.add(blink, forKey: "blink")
+    globe.add(fade, forKey: "fade")
+    let draw = CABasicAnimation(keyPath: "strokeEnd")
+    draw.fromValue = 0
+    draw.toValue = 1
+    draw.duration = 0.9
+    draw.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    draw.beginTime = cut.convertTime(CACurrentMediaTime(), from: nil) + 0.25 // Once the globe is there
+    draw.fillMode = .backwards
+    cut.add(draw, forKey: "draw")
   }
 
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    let scale = window?.backingScaleFactor ?? 2
+    globe.contentsScale = scale
+    cut.contentsScale = scale
+  }
   override func viewDidUnhide() { super.viewDidUnhide(); play() }
   override func viewDidHide() { super.viewDidHide(); play() } // Stops it
   override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); play() } // Going in or out of full screen stops it
