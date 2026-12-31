@@ -14,7 +14,7 @@ mac/build.sh
 open "mac/build/Simple Browser.app"
 ```
 
-It starts empty. Type a web address, such as `example.com`, and press Return. There is no search engine and no home page.
+It starts empty. Type a web address, such as `example.com`, and press Return. There is no search engine and no home page. A speaker on a tab shows that it is playing sound.
 
 | Shortcut | Action |
 | --- | --- |
@@ -22,11 +22,13 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Cmd+T | New tab |
 | Cmd+W | Close tab |
 | Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
+| Cmd+1 to Cmd+8 | Go to that tab, Cmd+9 to the last one |
 | Cmd+L | Address bar |
 | Cmd+Return in the address bar | Open in a new tab |
 | Cmd+R | Reload |
 | Cmd+[ and Cmd+] | Back and forward |
 | Cmd+Y | History |
+| Cmd+J | Saved videos |
 | Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
 | Ctrl+Cmd+F | Full screen |
@@ -35,7 +37,7 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Option+P | Float the video on top, or put it back |
 | Option+D | Show the qualities to download |
 
-The button with three dots at the top right has most of these in a menu, and opens the Downloads folder.
+The button with three dots at the top right has most of these in a menu, and opens your saved videos and the Downloads folder.
 
 ## Updates
 
@@ -45,6 +47,7 @@ The app looks only at its own place on your Mac, not at GitHub.
 
 ## History and suggestions
 
+**Cmd+Y** shows the pages you have visited in a tab of its own, at `simple-browser://history`.
 The address bar suggests pages you have visited. Suggestions come only from your own history, and what you type is not sent anywhere until you open a page.
 The last 10,000 pages are kept in one file on your Mac, `~/Library/Application Support/Simple Browser/history.json`.
 The small icons of those sites (at most 1,000) are kept next to it, in `icons`, and go when a site's last page is removed.
@@ -67,15 +70,23 @@ A button with a play symbol shows at the right of the address while the page has
 
 - **Speed:** from 0.25× to 3×. It stays for the next videos on the same page.
 - **Float on Top:** a small window that stays above other tabs and apps.
-- **Download:** shows the qualities that the video has, with their sizes. Click one to save it to Downloads as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime.
+- **Download:** shows the qualities that the video has, with their sizes. Click one to save it as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime.
 
-You can close the panel while a video is being saved. The panel shows how long it still takes, and the button how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to see the file in Finder or to stop the download.
+You can close the panel while a video is being saved. The panel shows how long it still takes, and the button how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to play the video, to see the file in Finder or to stop the download.
 
 The shortcuts work in the panel, and after you click the page, but not while you type. They do nothing on a page without a video. Option+D doesn't work while the video fills the screen.
 
 Downloads need [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg: `brew install yt-dlp ffmpeg`. It works on the sites that yt-dlp knows, and on most others by the video's own address. Live and copy-protected videos can't be saved.
 yt-dlp gets the addresses of the page and its video, but not your sign-ins, so videos that need an account can't be saved either.
 Save only videos that you have the right to save.
+
+## Saved videos
+
+Videos are saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. Other downloads go to Downloads.
+
+**Cmd+J**, or **Saved Videos** in the menu with three dots, shows them in a tab of their own, at `simple-browser://videos`: the sites on the left, and their videos on the right. Click a video to play it. Back or Esc returns to the videos.
+**F**, a double-click or the button with two arrows makes the video fill the screen. The same again, or Esc, goes back.
+Right-click a video to see it in Finder or to move it to the Trash. You can also move, rename and remove the files in Finder.
 
 ## Copy for AI
 

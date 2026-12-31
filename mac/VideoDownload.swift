@@ -1,4 +1,5 @@
 import AppKit
+import VideoToolbox
 import WebKit
 
 /// The video download of one tab: finds the qualities, then saves one of them with yt-dlp, a separate program.
@@ -114,7 +115,7 @@ import WebKit
         let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
         isSeen = tab != nil && browser?.isShowing(self) == true
         state = .saved(file, size)
-        if tab == nil { browser?.showNote("Saved \(file.lastPathComponent) to Downloads") }
+        if tab == nil { browser?.showNote("Saved \(file.lastPathComponent) to Saved Videos") }
       case .failure(let problem): fail(problem)
       }
     }
@@ -258,12 +259,13 @@ import WebKit
     guard turn == self.turn else { return .failure(.other) }
     guard let file else { return .failure(explain(problem, info.candidate, job)) }
     do {
-      var url = Download.freeName(for: choice.fileName(info.title, (file as NSString).pathExtension))
+      var url = Download.freeName(for: choice.fileName(info.title, (file as NSString).pathExtension), in: try VideoLibrary.folder(for: pages.first?.address))
       try FileManager.default.moveItem(at: job.folder.appendingPathComponent(file), to: url)
       Download.markAsFromWeb(&url)
+      VideoLibrary.tellChanged()
       return .success(url)
     } catch {
-      NSLog("Video could not be moved to Downloads: %@", "\(error)")
+      NSLog("Video could not be moved to its folder: %@", "\(error)")
       return .failure(.other)
     }
   }
@@ -394,7 +396,7 @@ import WebKit
       removeFolder()
     }
 
-    /// A finished video stays until it was moved to Downloads.
+    /// A finished video stays until it was moved to its folder.
     func removeFolder(keepResult: Bool = false) {
       if keepResult, !files.isEmpty, !isStopped { return }
       try? FileManager.default.removeItem(at: folder)
@@ -528,8 +530,10 @@ struct VideoInfo: Sendable {
     var plays: Int { // How many Macs can play it
       if codec.isEmpty || codec.hasPrefix("avc") || codec.hasPrefix("h264") { return 3 }
       if codec.hasPrefix("hvc") || codec.hasPrefix("hev") || codec.hasPrefix("h265") { return 2 }
-      return codec.hasPrefix("av01") ? 1 : 0
+      if codec.hasPrefix("vp9") || codec.hasPrefix("vp09") { return Format.hasAV1 ? 0 : 1 }
+      return codec.hasPrefix("av01") && Format.hasAV1 ? 1 : 0
     }
+    private static let hasAV1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) // Only newer Macs can play it
 
     var part: VideoChoice.Part { .init(id: id, size: size) }
   }

@@ -51,7 +51,7 @@ struct SavedTab: Codable {
     title = tab.page.title ?? ""
     zoom = tab.page.pageZoom
     let url = tab.typed.isEmpty ? tab.page.url : Browser.url(from: tab.typed)
-    guard VideoDownload.isWeb(url) else { return }
+    guard VideoDownload.isWeb(url) || OwnPage(url) != nil else { return }
     address = url
     // Without it for a form that was sent, as that could send it twice, and for a page that didn't arrive yet.
     if tab.typed.isEmpty, tab.request?.httpMethod ?? "GET" == "GET", tab.page.backForwardList.currentItem?.url == url {

@@ -60,7 +60,7 @@ import AppKit
   /// Fills in the latest pages each time a History menu opens.
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.items.filter { $0.action == #selector(openFromMenu) }.forEach(menu.removeItem)
-    let place = menu.indexOfItem(withTarget: nil, andAction: #selector(Browser.toggleHistory(_:))) + 2 // Below Show All History and the line
+    let place = menu.indexOfItem(withTarget: nil, andAction: #selector(Browser.openHistory(_:))) + 2 // Below Show All History and the line
     for visit in History.shared.recent().prefix(10).reversed() {
       let title = visit.title.isEmpty ? visit.short : visit.title
       let item = NSMenuItem(title: title.count > 60 ? title.prefix(59) + "…" : title, action: #selector(openFromMenu), keyEquivalent: "")
@@ -82,7 +82,7 @@ import AppKit
   /// The menu of the button with three dots. Its items go to the window in use, as those of the menu bar do.
   func makeMoreMenu(for browser: Browser) -> NSMenu {
     let pages = NSMenu(title: "History")
-    pages.items = [item("Show All History", #selector(Browser.toggleHistory(_:)), "y"), .separator()]
+    pages.items = [item("Show All History", #selector(Browser.openHistory(_:)), "y"), .separator()]
     pages.delegate = self
     let history = NSMenuItem(title: "History", action: nil, keyEquivalent: "")
     history.submenu = pages
@@ -96,6 +96,7 @@ import AppKit
       item("New Window", #selector(newWindow(_:)), "n"),
       .separator(),
       history,
+      item("Saved Videos", #selector(Browser.openVideos(_:)), "j"),
       item("Downloads", #selector(showDownloads(_:)), ""),
       item("Clear History…", #selector(clearHistory(_:)), ""),
       .separator(),
@@ -129,6 +130,13 @@ import AppKit
     let zoomInToo = item("Zoom In", #selector(Browser.zoomIn(_:)), "=") // The same key without Shift
     zoomInToo.isHidden = true
     zoomInToo.allowsKeyEquivalentWhenHidden = true
+    let tabKeys = (1...9).map { number in // Hidden, as nine more items would only fill the menu
+      let key = item("Tab \(number)", #selector(Browser.selectTabByNumber(_:)), String(number))
+      key.tag = number
+      key.isHidden = true
+      key.allowsKeyEquivalentWhenHidden = true
+      return key
+    }
     let menus: [(String, [NSMenuItem])] = [
       ("Simple Browser", [
         item("About Simple Browser", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
@@ -156,6 +164,7 @@ import AppKit
       ("View", [
         item("Reload", #selector(Browser.reloadPage(_:)), "r"),
         item("Block Ads on This Site", #selector(Browser.toggleAds(_:)), ""),
+        item("Saved Videos", #selector(Browser.openVideos(_:)), "j"),
         .separator(),
         item("Actual Size", #selector(Browser.resetZoom(_:)), "0"),
         item("Zoom In", #selector(Browser.zoomIn(_:)), "+"),
@@ -167,7 +176,7 @@ import AppKit
       ("History", [
         item("Back", #selector(Browser.goBack(_:)), "["),
         item("Forward", #selector(Browser.goForward(_:)), "]"),
-        item("Show All History", #selector(Browser.toggleHistory(_:)), "y"),
+        item("Show All History", #selector(Browser.openHistory(_:)), "y"),
         .separator(),
         .separator(),
         item("Clear History…", #selector(clearHistory(_:)), ""),
@@ -178,7 +187,7 @@ import AppKit
         .separator(),
         item("Next Tab", #selector(Browser.nextTab(_:)), "\t", .control),
         item("Previous Tab", #selector(Browser.previousTab(_:)), "\t", [.control, .shift]),
-      ]),
+      ] + tabKeys),
     ]
     let main = NSMenu()
     for (title, items) in menus {

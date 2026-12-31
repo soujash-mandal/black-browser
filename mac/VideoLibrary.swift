@@ -1,0 +1,111 @@
+import AVFoundation
+import AppKit
+import VideoToolbox
+
+/// One video or sound that was saved with the video tools.
+struct SavedVideo: Equatable, Sendable {
+  let file: URL
+  let site: String // The name of its folder
+  let size: Int
+  let date: Date
+
+  /// The quality is at the end of the file's name. See VideoChoice.fileName.
+  private var parts: (title: String, quality: String) {
+    let name = file.deletingPathExtension().lastPathComponent
+    guard !isSound, let place = name.range(of: #" \d{3,4}p(?=( \d+)?$)"#, options: .regularExpression) else { return (name, "") }
+    return (name.replacingCharacters(in: place, with: ""), name[place].trimmingCharacters(in: .whitespaces))
+  }
+  var title: String { parts.title }
+  var quality: String { parts.quality }
+  var isSound: Bool { VideoLibrary.sounds.contains(file.pathExtension.lowercased()) }
+}
+
+/// The saved videos, in one folder for each site. The folders are all there is to it: files can be moved or removed in Finder too.
+@MainActor enum VideoLibrary {
+  static var folder = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Simple Browser", isDirectory: true)
+  static let changed = Notification.Name("VideosChanged")
+  nonisolated static let sounds: Set = ["m4a", "mp3", "aac", "wav", "flac"]
+  nonisolated private static let videos: Set = ["mp4", "m4v", "mov"]
+
+  /// Such as youtube.com, for all of its addresses.
+  static func site(of page: URL?) -> String {
+    var site = SiteIcon.site(of: page?.host)
+    if site.hasPrefix("m."), site.dropFirst(2).contains(".") { site.removeFirst(2) } // For phones
+    site = site.replacingOccurrences(of: #"[/:]"#, with: "-", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    return site.isEmpty ? "Other" : site
+  }
+
+  /// Made when it is first needed.
+  static func folder(for page: URL?) throws -> URL {
+    let place = folder.appendingPathComponent(site(of: page), isDirectory: true)
+    try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+    return place
+  }
+
+  static func tellChanged() { NotificationCenter.default.post(name: changed, object: nil) }
+
+  /// The latest first.
+  static func all() -> [SavedVideo] {
+    files(in: folder).flatMap(files).compactMap(video).sorted { $0.date == $1.date ? $0.file.path < $1.file.path : $0.date > $1.date }
+  }
+
+  private static func files(in folder: URL) -> [URL] {
+    (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+  }
+
+  static func video(at file: URL) -> SavedVideo? {
+    let ending = file.pathExtension.lowercased()
+    guard videos.contains(ending) || sounds.contains(ending),
+          let about = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .addedToDirectoryDateKey, .creationDateKey]), about.isRegularFile == true else { return nil }
+    // Not when it was last changed: for a download, that can be the day the site got it.
+    return SavedVideo(file: file, site: file.deletingLastPathComponent().lastPathComponent, size: about.fileSize ?? 0,
+                      date: about.addedToDirectoryDate ?? about.creationDate ?? .distantPast)
+  }
+
+  static func showInFinder(_ video: SavedVideo) { NSWorkspace.shared.activateFileViewerSelecting([video.file]) }
+
+  /// It can be put back from the Trash, so this doesn't ask first.
+  static func moveToTrash(_ video: SavedVideo) {
+    NSWorkspace.shared.recycle([video.file]) { _, _ in DispatchQueue.main.async { tellChanged() } }
+  }
+
+  // MARK: Pictures
+
+  struct Look: Sendable {
+    var picture: CGImage?
+    var seconds = 0.0
+    var length: String {
+      guard seconds.isFinite, seconds >= 0.5 else { return "" }
+      let all = Int(seconds.rounded()), hours = all / 3600, minutes = all / 60 % 60
+      return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, all % 60) : String(format: "%d:%02d", minutes, all % 60)
+    }
+  }
+
+  private static var looks: [String: Look] = [:]
+
+  /// macOS has these, but an app gets them only when it asks.
+  static let prepareFormats: Void = {
+    VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
+    VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_AV1)
+  }()
+
+  /// A picture from the video, and how long it is.
+  static func look(at video: SavedVideo) async -> Look {
+    let key = "\(video.file.path) \(video.size)"
+    if let known = looks[key] { return known }
+    prepareFormats
+    let asset = AVURLAsset(url: video.file)
+    var look = Look()
+    if let length = try? await asset.load(.duration) { look.seconds = length.seconds }
+    if !video.isSound {
+      let maker = AVAssetImageGenerator(asset: asset)
+      maker.appliesPreferredTrackTransform = true
+      maker.maximumSize = CGSize(width: 800, height: 800)
+      let time = look.seconds.isFinite ? min(30, look.seconds / 5) : 0 // The very start is often black
+      look.picture = try? await maker.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+    }
+    if looks.count > 300 { looks = [:] }
+    looks[key] = look
+    return look
+  }
+}

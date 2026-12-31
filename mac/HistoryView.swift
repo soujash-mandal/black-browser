@@ -1,7 +1,7 @@
 import AppKit
 
-/// Every visited page, by day, shown over the page.
-final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+/// Every visited page, by day.
+final class HistoryView: BarView, OwnView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
   private enum Line { case day(String), visit(Visit) }
   private static let width: CGFloat = 800
 
@@ -13,7 +13,6 @@ final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NS
   private let empty = NSTextField(labelWithString: "")
   private var lines: [Line] = []
   var onOpen: (_ url: URL, _ newTab: Bool) -> Void = { _, _ in }
-  var onClose: () -> Void = {}
 
   init() {
     super.init(Style.back)
@@ -61,6 +60,10 @@ final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NS
   required init?(coder: NSCoder) { fatalError() }
 
   override var mouseDownCanMoveWindow: Bool { false }
+  override func viewDidUnhide() { super.viewDidUnhide(); refresh() }
+
+  func focus() { window?.makeFirstResponder(search) }
+  func stop() {}
 
   override func layout() {
     super.layout()
@@ -86,7 +89,8 @@ final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NS
     return date.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
   }
 
-  @objc private func refresh() {
+  @objc func refresh() {
+    if isHidden { return } // In a tab at the back. It catches up when it is shown
     let chosen = visit(at: table.selectedRow)?.url
     let found = History.shared.search(search.stringValue)
     lines = []
@@ -120,13 +124,18 @@ final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NS
 
   func controlTextDidChange(_ notification: Notification) { refresh() }
 
+  private func clearSearch() {
+    search.stringValue = ""
+    refresh()
+  }
+
   func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
     switch command {
     case #selector(NSResponder.moveDown(_:)):
       guard lines.count > 1 else { return true }
       window?.makeFirstResponder(table)
       table.selectRowIndexes([1], byExtendingSelection: false) // Below the first day
-    case #selector(NSResponder.cancelOperation(_:)): onClose()
+    case #selector(NSResponder.cancelOperation(_:)): clearSearch()
     default: return false
     }
     return true
@@ -136,7 +145,7 @@ final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NS
     switch event.keyCode {
     case 36, 76: if let visit = visit(at: table.selectedRow) { onOpen(visit.url, event.modifierFlags.contains(.command)) }
     case 51, 117: remove(table.selectedRow)
-    case 53: onClose()
+    case 53: clearSearch()
     default: return false
     }
     return true

@@ -9,6 +9,7 @@ import WebKit
   var clicked: (what: String, url: String)? // The last click, for Copy for AI
   var error = ""
   let visited = NSMapTable<WKBackForwardListItem, NSURL>.weakToStrongObjects() // What was added to the history
+  var own: (page: OwnPage, view: OwnView)? // While it is at one of the app's own pages
   var typed = "" // An address that could not be opened, kept so it can be corrected
   var request: URLRequest? // The last one for the whole page
   var askedAgain = false
@@ -19,10 +20,16 @@ import WebKit
   var videos: [String: Video] = [:] // One for each frame that has one
   let download = VideoDownload()
   var watching: [NSKeyValueObservation] = []
+  var sound: PageSound?
   weak var sheet: NSWindow? // A question from the page that is waiting for an answer
 
   /// Without a page, and without one that is waiting to load.
   var isEmpty: Bool { page.url == nil && saved?.address == nil }
+
+  /// Also before the tab has loaded it.
+  var ownPage: OwnPage? { OwnPage(saved?.address ?? page.url) }
+
+  var hasSound: Bool { own == nil ? sound?.isPlaying == true : (own?.view as? VideosView)?.hasSound == true }
 
   /// The one the video tools are for.
   var video: Video? {
@@ -43,10 +50,13 @@ import WebKit
   }
 }
 
-/// Lets the menu have Ctrl+Tab and Ctrl+Shift+Tab before the page, which would keep them.
+/// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab and Cmd+1 to Cmd+9 before the page, which could keep them.
 final class BrowserWindow: NSWindow {
+  private static let digits: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25, 83, 84, 85, 86, 87, 88, 89, 91, 92] // 1 to 9, also on the number pad
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if event.keyCode == 48, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+    let isTabNumber = BrowserWindow.digits.contains(event.keyCode) && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+    if event.keyCode == 48 || isTabNumber, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)
   }
 }
@@ -67,7 +77,6 @@ final class BrowserWindow: NSWindow {
   private lazy var panel = VideoPanel(self)
   private let toast = Toast()
   let suggestions = SuggestionList()
-  private(set) var history: HistoryView? // While it is shown, over the page
   var typing = "" // What was really typed, without the part that was filled in
   var completion: (text: String, url: URL)? // The visited page that the filled-in address stands for
 
@@ -136,6 +145,7 @@ final class BrowserWindow: NSWindow {
   @objc func newTab(_ sender: Any?) {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = Browser.dataStore
+    configuration.setURLSchemeHandler(OwnPageLoader.shared, forURLScheme: OwnPage.scheme)
     addTab(configuration)
   }
 
@@ -160,6 +170,7 @@ final class BrowserWindow: NSWindow {
       tab.page.observe(\.canGoBack) { _, _ in changed() },
       tab.page.observe(\.canGoForward) { _, _ in changed() },
     ]
+    tab.sound = PageSound(tab.page) { [weak self] in self?.update() }
     tab.view.onSelect = { [weak self, weak tab] in if let tab { self?.select(tab) } }
     tab.view.onClose = { [weak self, weak tab] in if let tab { self?.close(tab) } }
     tabs.append(tab)
@@ -172,12 +183,13 @@ final class BrowserWindow: NSWindow {
     panel.hide()
     active = tab
     suggestions.hide()
-    showHistory(false)
     row.address.abortEditing()
     let saved = tab.saved
     if let saved { load(saved) }
     update()
-    if tab.page.url == nil, saved?.address == nil { focusAddress(nil) } else { window.makeFirstResponder(tab.page) }
+    if let own = tab.own { focus(own.view) }
+    else if tab.page.url == nil, saved?.address == nil { focusAddress(nil) }
+    else { window.makeFirstResponder(tab.page) }
     if !logo.isHidden { logo.play() }
   }
 
@@ -215,6 +227,8 @@ final class BrowserWindow: NSWindow {
     if tabs.count == 1 { return window.close() }
     tabs.remove(at: index)
     tab.watching = []
+    tab.own?.view.stop()
+    tab.own?.view.removeFromSuperview()
     tab.page.removeFromSuperview() // The last thing that holds on to the page, so this also stops its sound
     strip.tabs = tabs.map(\.view)
     if tab === active { select(tabs[min(index, tabs.count - 1)]) } else { update() }
@@ -224,6 +238,12 @@ final class BrowserWindow: NSWindow {
   @objc func nextTab(_ sender: Any?) { step(1) }
   @objc func previousTab(_ sender: Any?) { step(-1) }
 
+  /// Cmd+1 to Cmd+8 go to that tab, and Cmd+9 to the last one.
+  @objc func selectTabByNumber(_ sender: NSMenuItem) {
+    let index = sender.tag == 9 ? tabs.count - 1 : sender.tag - 1
+    if tabs.indices.contains(index), tabs[index] !== active { select(tabs[index]) }
+  }
+
   private func step(_ by: Int) {
     let index = tabs.firstIndex { $0 === active }!
     select(tabs[(index + by + tabs.count) % tabs.count])
@@ -231,6 +251,7 @@ final class BrowserWindow: NSWindow {
 
   private var canReload: Bool { hasPage || active.page.isLoading || !active.typed.isEmpty }
   private var hasPage: Bool { active.page.url != nil || !active.error.isEmpty }
+  private var hasSite: Bool { hasPage && active.own == nil }
 
   /// Adds the tab's page to the history, also when a site changes its address without loading a new page.
   /// Going back, reloading, and a site that keeps changing one page's address don't count as visits.
@@ -251,15 +272,16 @@ final class BrowserWindow: NSWindow {
     for (index, tab) in tabs.enumerated() {
       remember(tab)
       tab.download.follow(tab)
-      let title = tab.saved?.title ?? tab.page.title ?? ""
-      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.isEmpty ? Style.logo : tab.icon, selected: tab === active)
+      fitOwnView(tab)
+      let own = tab.ownPage, title = own?.title ?? tab.saved?.title ?? tab.page.title ?? ""
+      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.isEmpty ? Style.logo : own?.icon ?? tab.icon, selected: tab === active, hasSound: tab.hasSound)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
-      tab.page.isHidden = tab !== active || tab.page.url == nil || !tab.error.isEmpty
+      tab.page.isHidden = tab !== active || tab.page.url == nil || !tab.error.isEmpty || tab.own != nil
     }
     window.title = active.view.title.stringValue
     message.stringValue = active.error
     logo.isHidden = !active.isEmpty || !active.error.isEmpty
-    row.back.isEnabled = active.page.canGoBack
+    row.back.isEnabled = active.page.canGoBack || player != nil
     row.forward.isEnabled = active.page.canGoForward
     row.reload.isEnabled = canReload
     row.reload.isLoading = active.page.isLoading
@@ -270,34 +292,71 @@ final class BrowserWindow: NSWindow {
     showVideoTools()
   }
 
-  // MARK: History
+  // MARK: The app's own pages
 
-  @objc func toggleHistory(_ sender: Any?) { showHistory(history == nil) }
+  @objc func openHistory(_ sender: Any?) { show(.history) }
+  @objc func openVideos(_ sender: Any?) { show(.videos) }
 
-  func showHistory(_ show: Bool) {
-    guard show != (history != nil) else { return }
-    if show {
-      suggestions.hide()
-      row.address.abortEditing()
+  /// In the tab that has it already, or else in a new or empty one.
+  private func show(_ own: OwnPage) {
+    if let tab = tabs.first(where: { $0.ownPage == own }) {
+      tab.error = ""
+      tab.typed = ""
+      return select(tab)
+    }
+    if !active.isEmpty { newTab(nil) }
+    go(to: own.url)
+  }
+
+  /// Adds the view of the own page that the tab is at, and takes it away when the tab moves on.
+  private func fitOwnView(_ tab: Tab) {
+    let page = tab.error.isEmpty ? OwnPage(tab.page.url) : nil
+    if page != tab.own?.page {
+      tab.own?.view.stop()
+      tab.own?.view.removeFromSuperview()
+      tab.own = page.map { ($0, makeView(for: $0)) }
+      if let view = tab.own?.view {
+        view.frame = content.bounds
+        view.autoresizingMask = [.width, .height]
+        content.addSubview(view)
+        if tab === active, row.address.currentEditor() == nil { focus(view) }
+      } else if tab === active, row.address.currentEditor() == nil {
+        window.makeFirstResponder(tab.page)
+      }
+    }
+    tab.own?.view.isHidden = tab !== active
+  }
+
+  private func makeView(for page: OwnPage) -> OwnView {
+    switch page {
+    case .videos:
+      let view = VideosView()
+      view.onChange = { [weak self] in self?.update() }
+      return view
+    case .history:
       let view = HistoryView()
       view.onOpen = { [weak self] url, newTab in
         guard let self else { return }
         if newTab { self.newTab(nil) }
         open(url)
       }
-      view.onClose = { [weak self] in self?.showHistory(false) }
-      view.frame = content.bounds
-      view.autoresizingMask = [.width, .height]
-      content.addSubview(view)
-      history = view
-      window.makeKey()
-      window.makeFirstResponder(view.search)
-    } else {
-      history?.removeFromSuperview()
-      history = nil
-      window.makeFirstResponder(active.page)
+      return view
     }
-    update()
+  }
+
+  private func focus(_ view: OwnView) {
+    if row.address.window?.isKeyWindow == true { window.makeKey() } // In full screen, the address has a window of its own
+    view.focus()
+  }
+
+  /// While a saved video is open in the active tab.
+  private var player: VideosView? { (active.own?.view as? VideosView).flatMap { $0.player == nil ? nil : $0 } }
+
+  func playSaved(_ file: URL) {
+    guard let video = VideoLibrary.video(at: file) else { return showNote("That file isn't there any more") }
+    active.page.pauseAllMediaPlayback(completionHandler: nil) // Not two sounds at once
+    show(.videos)
+    (active.own?.view as? VideosView)?.play(video)
   }
 
   // MARK: Addresses
@@ -310,7 +369,8 @@ final class BrowserWindow: NSWindow {
     } else if shown.isEmpty {
       row.icon.image = nil
     } else {
-      row.icon.image = SiteIcon.known(for: typedURL(shown))
+      let url = typedURL(shown)
+      row.icon.image = OwnPage(url)?.icon ?? SiteIcon.known(for: url)
     }
   }
 
@@ -322,7 +382,6 @@ final class BrowserWindow: NSWindow {
     guard !text.isEmpty else { return }
     if let url = typedURL(text) { return open(url) }
     suggestions.hide()
-    showHistory(false)
     window.makeFirstResponder(active.page)
     row.address.abortEditing()
     active.error = "“\(text)” is not a web address."
@@ -333,13 +392,15 @@ final class BrowserWindow: NSWindow {
   func openAddressInNewTab() {
     let text = row.address.stringValue.trimmingCharacters(in: .whitespaces)
     guard let url = typedURL(text) else { return openAddress(nil) }
-    newTab(nil)
+    if OwnPage(url) == nil { newTab(nil) } // Those find a tab themselves
     open(url)
   }
 
-  func open(_ url: URL) {
+  func open(_ url: URL) { if let own = OwnPage(url) { show(own) } else { go(to: url) } }
+
+  /// In the active tab.
+  private func go(to url: URL) {
     suggestions.hide()
-    showHistory(false)
     row.address.abortEditing()
     window.makeFirstResponder(active.page)
     completion = nil
@@ -358,6 +419,7 @@ final class BrowserWindow: NSWindow {
   static func url(from text: String) -> URL? {
     guard !text.contains(where: \.isWhitespace) else { return nil }
     if text.contains("://") {
+      if let own = OwnPage(URL(string: text)) { return own.url }
       guard let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased()), url.host?.isEmpty == false else { return nil }
       return url
     }
@@ -414,7 +476,7 @@ final class BrowserWindow: NSWindow {
     var tip = "Video Tools"
     if case .saving(let choice, let progress) = download.state { tip = "\(choice.name): \(VideoPanel.text(progress, download.timeLeft))" }
     if row.video.toolTip != tip { row.video.toolTip = tip }
-    let hide = row.video.mark == .none && panel.shownTab == nil && (active.video == nil || history != nil || !active.error.isEmpty)
+    let hide = row.video.mark == .none && panel.shownTab == nil && (active.video == nil || active.own != nil || !active.error.isEmpty)
     if row.video.isHidden != hide { row.video.isHidden = hide; row.needsLayout = true }
     panel.refresh()
   }
@@ -476,7 +538,7 @@ final class BrowserWindow: NSWindow {
 
   private static let zooms: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
   var zoom: CGFloat { active.page.pageZoom } // Each tab has its own
-  var hasZoom: Bool { history == nil && active.page.url != nil && active.error.isEmpty }
+  var hasZoom: Bool { active.own == nil && active.page.url != nil && active.error.isEmpty }
 
   private func nextZoom(_ by: Int) -> CGFloat? { by > 0 ? Browser.zooms.first { $0 > zoom + 0.001 } : Browser.zooms.last { $0 < zoom - 0.001 } }
   func canZoom(_ by: Int) -> Bool { hasZoom && nextZoom(by) != nil }
@@ -485,7 +547,7 @@ final class BrowserWindow: NSWindow {
   @objc func zoomOut(_ sender: Any?) { if canZoom(-1), let next = nextZoom(-1) { active.page.pageZoom = next } }
   @objc func resetZoom(_ sender: Any?) { if hasZoom { active.page.pageZoom = 1 } }
 
-  @objc func goBack(_ sender: Any?) { active.page.goBack() }
+  @objc func goBack(_ sender: Any?) { if let player { player.goBack() } else { active.page.goBack() } }
   @objc func goForward(_ sender: Any?) { active.page.goForward() }
   /// An address that is still on its way: the page before it is the one on screen.
   private var pending: URL? {
@@ -495,6 +557,7 @@ final class BrowserWindow: NSWindow {
   // Not called reload: WKWebView has its own, which would get the menu's Cmd+R first.
   @objc func reloadPage(_ sender: Any?) {
     if let url = pending ?? Browser.url(from: active.typed) { load(url) } // Not the page before it
+    else if let own = active.own { own.view.refresh() }
     else if active.typed.isEmpty { active.page.reload() }
   }
 
@@ -508,10 +571,10 @@ final class BrowserWindow: NSWindow {
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     switch item.action {
-    case #selector(goBack): active.page.canGoBack
+    case #selector(goBack): active.page.canGoBack || player != nil
     case #selector(goForward): active.page.canGoForward
     case #selector(reloadPage): canReload
-    case #selector(copyForAI): hasPage
+    case #selector(copyForAI): hasSite
     case #selector(zoomIn): canZoom(1)
     case #selector(zoomOut): canZoom(-1)
     case #selector(resetZoom): hasZoom && zoom != 1
@@ -522,25 +585,32 @@ final class BrowserWindow: NSWindow {
 
   /// For a site that doesn't work without its ads.
   @objc func toggleAds(_ sender: Any?) {
-    guard hasPage, let url = active.page.url else { return }
+    guard hasSite, let url = active.page.url else { return }
     AdBlocker.toggle(for: url)
     reloadPage(sender)
   }
 
   private func showAdState(_ item: NSMenuItem) -> Bool {
     item.state = AdBlocker.isOn(for: active.page.url) ? .on : .off
-    return hasPage
+    return hasSite
   }
 
   // MARK: Pages
 
   func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+    if OwnPage.has(action.request.url) { return decisionHandler(mayOpen(action, in: page) ? .allow : .cancel) }
     if action.targetFrame?.isMainFrame != false, stopAd(action, in: page) { return decisionHandler(.cancel) }
     if action.targetFrame?.isMainFrame == true {
       tabs.first { $0.page === page }?.request = action.request
       AdBlocker.prepare(page.configuration.userContentController, for: action.request.url)
     }
     decisionHandler(action.shouldPerformDownload ? .download : .allow)
+  }
+
+  /// Only the app itself opens its own pages, never a link or a script.
+  private func mayOpen(_ action: WKNavigationAction, in page: WKWebView) -> Bool {
+    guard action.targetFrame?.isMainFrame == true, let tab = tabs.first(where: { $0.page === page }), let own = OwnPage(action.request.url) else { return false }
+    return OwnPage(tab.chosen) == own || action.navigationType == .backForward
   }
 
   /// Keeps a page from sending someone to an ad site, in this tab or a new one. Addresses they chose themselves always open.
@@ -606,7 +676,6 @@ final class BrowserWindow: NSWindow {
   func webView(_ page: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
     guard let tab = tabs.first(where: { $0.page === page }) else { return }
     tab.error = ""
-    if tab === active { showHistory(false) }
     update()
   }
 
@@ -647,6 +716,7 @@ final class BrowserWindow: NSWindow {
 
   // A link that asks for a new window opens in a new tab.
   func webView(_ page: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    if OwnPage.has(action.request.url) { return nil }
     let tab = addTab(configuration)
     tab.opener = page.url
     return tab.page
@@ -677,7 +747,7 @@ final class BrowserWindow: NSWindow {
   func windowWillClose(_ notification: Notification) {
     suggestions.hide()
     panel.hide()
-    for tab in tabs { tab.dismissSheet(); tab.watching = []; tab.page.removeFromSuperview() }
+    for tab in tabs { tab.dismissSheet(); tab.watching = []; tab.own?.view.stop(); tab.page.removeFromSuperview() }
     onClose()
   }
 

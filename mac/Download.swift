@@ -25,7 +25,8 @@ import WebKit
   }
 
   /// Adds a number when the name is taken, so nothing is ever replaced.
-  static func freeName(for suggested: String) -> URL {
+  static func freeName(for suggested: String, in place: URL? = nil) -> URL {
+    let folder = place ?? folder
     var name = (suggested as NSString).lastPathComponent
     while name.hasPrefix(".") { name.removeFirst() } // Those would be hidden
     if name.isEmpty || name == "/" { name = "Download" }

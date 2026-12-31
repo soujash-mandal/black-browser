@@ -150,7 +150,8 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
         PanelButton("folder", "Show in Finder", size: 13) { NSWorkspace.shared.activateFileViewerSelecting([file]) },
       ])
       line.toolTip = file.lastPathComponent
-      return [line, PanelRow("Download another quality", symbol: "arrow.down.to.line") { [weak download] in download?.chooseAgain() }]
+      let play = PanelRow("Play", symbol: "play.fill") { [weak browser] in browser?.playSaved(file) }
+      return [line, play, PanelRow("Download another quality", symbol: "arrow.down.to.line") { [weak download] in download?.chooseAgain() }]
     case .failed(let text, let needsInstall):
       let line = PanelLine(text, symbol: "exclamationmark.triangle.fill", color: .systemOrange, wraps: true)
       let again = PanelRow("Try Again", symbol: "arrow.clockwise") { [weak download] in download?.look() }
@@ -272,7 +273,7 @@ private func symbol(_ name: String, _ size: CGFloat = 13) -> NSImage? {
 }
 
 /// Such as 84 MB or 1.2 GB.
-private func sizeText(_ bytes: Int) -> String {
+func sizeText(_ bytes: Int) -> String {
   let megabytes = Double(bytes) / 1_000_000
   if megabytes < 1 { return "\(max(1, Int(megabytes * 1000))) KB" }
   if megabytes < 9.95 { return megabytes.formatted(.number.precision(.fractionLength(0...1))) + " MB" }

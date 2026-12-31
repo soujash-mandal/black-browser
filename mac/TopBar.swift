@@ -227,6 +227,7 @@ final class ZoomRow: BarView {
 final class TabView: BarView {
   let title = NSTextField(labelWithString: "New Tab")
   let icon = NSImageView()
+  let sound = NSImageView() // While the page makes sound
   let line = BarView(NSColor(white: 0.3, alpha: 1)) // Between two tabs that are not selected
   var onSelect: () -> Void = {}
   var onClose: () -> Void = {}
@@ -239,7 +240,10 @@ final class TabView: BarView {
     title.font = .systemFont(ofSize: 12)
     title.lineBreakMode = .byTruncatingTail
     close = IconButton("xmark", "Close Tab", self, #selector(closeClicked), size: 9)
-    [icon, title, close, line].forEach(addSubview)
+    sound.image = NSImage(systemSymbolName: "speaker.wave.2.fill", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+    sound.contentTintColor = Style.text
+    sound.isHidden = true
+    [icon, title, sound, close, line].forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.radioButton)
   }
@@ -247,7 +251,7 @@ final class TabView: BarView {
 
   static let noIcon = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
 
-  func show(_ text: String, icon image: NSImage?, selected: Bool) {
+  func show(_ text: String, icon image: NSImage?, selected: Bool, hasSound: Bool) {
     icon.image = image ?? TabView.noIcon
     icon.contentTintColor = Style.dim
     title.stringValue = text
@@ -255,8 +259,9 @@ final class TabView: BarView {
     close.contentTintColor = title.textColor
     self.selected = selected
     needsDisplay = true
+    if sound.isHidden == hasSound { sound.isHidden = !hasSound; needsLayout = true }
     toolTip = text
-    setAccessibilityLabel(text)
+    setAccessibilityLabel(hasSound ? "\(text), playing sound" : text)
     setAccessibilityValue(selected)
   }
 
@@ -267,7 +272,12 @@ final class TabView: BarView {
     let height = title.intrinsicContentSize.height
     icon.frame = NSRect(x: Style.gap, y: middle - 8, width: 16, height: 16)
     let left = icon.frame.maxX + Style.gap
-    title.frame = NSRect(x: left, y: middle - height / 2, width: max(0, close.frame.minX - left), height: height)
+    var right = close.frame.minX
+    let isNarrow = right - left < 40 // Then the sound icon takes the place of the site's icon
+    icon.isHidden = isNarrow && !sound.isHidden
+    sound.frame = isNarrow ? icon.frame : NSRect(x: right - 18, y: middle - 9, width: 18, height: 18)
+    if !isNarrow, !sound.isHidden { right = sound.frame.minX - Style.gap / 2 }
+    title.frame = NSRect(x: left, y: middle - height / 2, width: max(0, right - left), height: height)
     line.frame = NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
   }
 
