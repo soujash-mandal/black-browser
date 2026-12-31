@@ -533,7 +533,7 @@ final class BrowserWindow: NSWindow {
 
   /// Keeps a page from sending someone to an ad site, in this tab or a new one. Addresses they chose themselves always open.
   private func stopAd(_ action: WKNavigationAction, in page: WKWebView) -> Bool {
-    guard ![.backForward, .reload].contains(action.navigationType), let url = action.request.url, let tab = tabs.first(where: { $0.page === page }) else { return false }
+    guard action.navigationType != .backForward, let url = action.request.url, let tab = tabs.first(where: { $0.page === page }) else { return false }
     let shown = page.backForwardList.currentItem?.url
     let isEmpty = shown?.host == nil
     guard AdBlocker.isAd(url, from: tab.chosen ?? (isEmpty ? tab.opener : shown)), let ad = url.host else { return false }

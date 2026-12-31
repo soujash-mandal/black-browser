@@ -53,10 +53,11 @@ You can remove single pages on the history page, or everything with **Clear Hist
 ## Ads
 
 Ads are blocked on every site, with WebKit's own blocker and [EasyList](https://easylist.to), a public list of where ads come from.
-The app downloads the list from easylist.to when it first opens and again every three days. No information about the pages you visit is sent.
+The app downloads the list from easylist.to when it first opens and again every three days. It does the same with a second list, from GitHub (see below). No information about the pages you visit is sent.
 On YouTube, a small script also takes the ads out of the videos. YouTube changes often, so an ad may get through from time to time.
 
-A page can't send you to a site that EasyList knows is only there for ads, in the same tab or a new one. A short note says so, and you can still type the address yourself.
+A page can't send you to a site that is known to be there only for ads, in the same tab or a new one. A short note says so, and you can still type the address yourself.
+The app knows these sites from EasyList and from [HaGeZi's Pop-Up Ads](https://github.com/hagezi/dns-blocklists), a public list that it downloads from GitHub. New ad sites appear every day, so some still get through.
 
 If a site doesn't work, turn off **View > Block Ads on This Site**. That is remembered for the site.
 
