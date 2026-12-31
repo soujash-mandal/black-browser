@@ -10,6 +10,15 @@ enum Style {
   static let front = NSColor(white: 0.18, alpha: 1) // The selected tab and the address row, so they read as one piece
   static let text = NSColor(white: 0.93, alpha: 1)
   static let dim = NSColor(white: 0.62, alpha: 1)
+
+  /// The app's logo, for a tab without a page: only its bar and cursor, because the dark square around them looks odd this small.
+  static let logo = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+    NSColor.white.setFill()
+    NSBezierPath(roundedRect: NSRect(x: 0, y: 4.5, width: 16, height: 7), xRadius: 3.5, yRadius: 3.5).fill()
+    NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1).setFill()
+    NSBezierPath(roundedRect: NSRect(x: 3.5, y: 6, width: 1.5, height: 4), xRadius: 0.75, yRadius: 0.75).fill()
+    return true
+  }
 }
 
 /// A view that lays out from the top left, and moves the window when it is dragged.

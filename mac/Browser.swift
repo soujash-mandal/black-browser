@@ -240,7 +240,8 @@ final class BrowserWindow: NSWindow {
       remember(tab)
       tab.download.follow(tab)
       let title = tab.saved?.title ?? tab.page.title ?? ""
-      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.icon, selected: tab === active)
+      let isNew = tab.page.url == nil && tab.saved?.address == nil
+      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.icon ?? (isNew ? Style.logo : nil), selected: tab === active)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
       tab.page.isHidden = tab !== active || tab.page.url == nil || !tab.error.isEmpty
     }
@@ -289,11 +290,13 @@ final class BrowserWindow: NSWindow {
 
   // MARK: Addresses
 
-  /// The icon at the start of the address field belongs to the address that is in it.
+  /// The icon at the start of the address field belongs to the address that is in it. An empty field has the app's logo.
   func showIcon() {
     let shown = row.address.currentEditor()?.string ?? row.address.stringValue
     if let url = active.page.url, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
       row.icon.image = icon
+    } else if shown.isEmpty {
+      row.icon.image = Style.logo
     } else {
       row.icon.image = SiteIcon.known(for: typedURL(shown))
     }
