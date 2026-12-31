@@ -56,7 +56,7 @@ final class BrowserWindow: NSWindow {
   let window = BrowserWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 716), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
   let content = NSView()
   let message = NSTextField(wrappingLabelWithString: "")
-  let logo = NSImageView() // In the middle of an empty tab
+  let logo = LogoView() // In the middle of an empty tab
   private(set) var strip: TabStrip!
   private(set) var row: AddressRow!
   private(set) var tabs: [Tab] = []
@@ -98,10 +98,8 @@ final class BrowserWindow: NSWindow {
     message.textColor = Style.dim
     message.translatesAutoresizingMaskIntoConstraints = false
     content.addSubview(message)
-    logo.image = NSImage(named: "AppIcon")
-    logo.imageScaling = .scaleProportionallyUpOrDown
+    logo.onClick = { [weak self] in self?.focusAddress(nil) }
     logo.translatesAutoresizingMaskIntoConstraints = false
-    logo.setAccessibilityElement(false)
     content.addSubview(logo)
     window.contentView = content
     NSLayoutConstraint.activate([
@@ -110,8 +108,8 @@ final class BrowserWindow: NSWindow {
       message.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -48),
       logo.centerXAnchor.constraint(equalTo: content.centerXAnchor),
       logo.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-      logo.widthAnchor.constraint(equalToConstant: 128),
-      logo.heightAnchor.constraint(equalToConstant: 128),
+      logo.widthAnchor.constraint(equalToConstant: LogoView.size.width),
+      logo.heightAnchor.constraint(equalToConstant: LogoView.size.height),
     ])
     if let other, !other.styleMask.contains(.fullScreen) {
       window.setFrame(other.frame.offsetBy(dx: 30, dy: -30), display: false)
@@ -180,6 +178,7 @@ final class BrowserWindow: NSWindow {
     if let saved { load(saved) }
     update()
     if tab.page.url == nil, saved?.address == nil { focusAddress(nil) } else { window.makeFirstResponder(tab.page) }
+    if !logo.isHidden { logo.play() }
   }
 
   /// Puts back the tabs from before an update. Each page loads when its tab is first selected.
@@ -253,7 +252,7 @@ final class BrowserWindow: NSWindow {
       remember(tab)
       tab.download.follow(tab)
       let title = tab.saved?.title ?? tab.page.title ?? ""
-      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.icon ?? (tab.isEmpty ? Style.logo : nil), selected: tab === active)
+      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.isEmpty ? Style.logo : tab.icon, selected: tab === active)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
       tab.page.isHidden = tab !== active || tab.page.url == nil || !tab.error.isEmpty
     }
@@ -303,13 +302,13 @@ final class BrowserWindow: NSWindow {
 
   // MARK: Addresses
 
-  /// The icon at the start of the address field belongs to the address that is in it. An empty field has the app's logo.
+  /// The icon at the start of the address field belongs to the address that is in it. An empty field has none.
   func showIcon() {
     let shown = row.address.currentEditor()?.string ?? row.address.stringValue
     if let url = active.page.url, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
       row.icon.image = icon
     } else if shown.isEmpty {
-      row.icon.image = Style.logo
+      row.icon.image = nil
     } else {
       row.icon.image = SiteIcon.known(for: typedURL(shown))
     }
