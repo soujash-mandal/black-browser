@@ -21,6 +21,9 @@ import WebKit
   var watching: [NSKeyValueObservation] = []
   weak var sheet: NSWindow? // A question from the page that is waiting for an answer
 
+  /// Without a page, and without one that is waiting to load.
+  var isEmpty: Bool { page.url == nil && saved?.address == nil }
+
   /// The one the video tools are for.
   var video: Video? {
     videos.values.max { a, b in
@@ -53,6 +56,7 @@ final class BrowserWindow: NSWindow {
   let window = BrowserWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 716), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
   let content = NSView()
   let message = NSTextField(wrappingLabelWithString: "")
+  let logo = NSImageView() // In the middle of an empty tab
   private(set) var strip: TabStrip!
   private(set) var row: AddressRow!
   private(set) var tabs: [Tab] = []
@@ -94,11 +98,20 @@ final class BrowserWindow: NSWindow {
     message.textColor = Style.dim
     message.translatesAutoresizingMaskIntoConstraints = false
     content.addSubview(message)
+    logo.image = NSImage(named: "AppIcon")
+    logo.imageScaling = .scaleProportionallyUpOrDown
+    logo.translatesAutoresizingMaskIntoConstraints = false
+    logo.setAccessibilityElement(false)
+    content.addSubview(logo)
     window.contentView = content
     NSLayoutConstraint.activate([
       message.centerXAnchor.constraint(equalTo: content.centerXAnchor),
       message.topAnchor.constraint(equalTo: content.topAnchor, constant: 96),
       message.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -48),
+      logo.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+      logo.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+      logo.widthAnchor.constraint(equalToConstant: 128),
+      logo.heightAnchor.constraint(equalToConstant: 128),
     ])
     if let other, !other.styleMask.contains(.fullScreen) {
       window.setFrame(other.frame.offsetBy(dx: 30, dy: -30), display: false)
@@ -240,13 +253,13 @@ final class BrowserWindow: NSWindow {
       remember(tab)
       tab.download.follow(tab)
       let title = tab.saved?.title ?? tab.page.title ?? ""
-      let isNew = tab.page.url == nil && tab.saved?.address == nil
-      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.icon ?? (isNew ? Style.logo : nil), selected: tab === active)
+      tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.icon ?? (tab.isEmpty ? Style.logo : nil), selected: tab === active)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
       tab.page.isHidden = tab !== active || tab.page.url == nil || !tab.error.isEmpty
     }
     window.title = active.view.title.stringValue
     message.stringValue = active.error
+    logo.isHidden = !active.isEmpty || !active.error.isEmpty
     row.back.isEnabled = active.page.canGoBack
     row.forward.isEnabled = active.page.canGoForward
     row.reload.isEnabled = canReload
