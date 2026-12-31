@@ -10,6 +10,8 @@ import AppKit
     NSApp.activate(ignoringOtherApps: true)
   }
 
+  func applicationDidBecomeActive(_ notification: Notification) { browsers.forEach { $0.resumeSuggestions() } }
+
   @objc func newWindow(_ sender: Any?) {
     // A little below and to the right of the current window, so both can be seen.
     let from = browsers.first { $0.window === NSApp.mainWindow }?.window
@@ -23,7 +25,11 @@ import AppKit
     browsers.first { $0.window.attachedSheet != nil && $0.window.attachedSheet === NSApp.keyWindow }?.closeTab(sender)
   }
 
-  func applicationWillTerminate(_ notification: Notification) { History.shared.saveNow(wait: true) }
+  func applicationWillTerminate(_ notification: Notification) {
+    History.shared.saveNow(wait: true)
+    SiteIcon.finish()
+    VideoDownload.stopAll()
+  }
 
   // MARK: History
 
@@ -46,26 +52,68 @@ import AppKit
     if alert.runModal() == .alertFirstButtonReturn { History.shared.removeAll() }
   }
 
-  /// Fills in the latest pages each time the History menu opens.
+  /// Fills in the latest pages each time a History menu opens.
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.items.filter { $0.action == #selector(openFromMenu) }.forEach(menu.removeItem)
+    let place = menu.indexOfItem(withTarget: nil, andAction: #selector(Browser.toggleHistory(_:))) + 2 // Below Show All History and the line
     for visit in History.shared.recent().prefix(10).reversed() {
       let title = visit.title.isEmpty ? visit.short : visit.title
       let item = NSMenuItem(title: title.count > 60 ? title.prefix(59) + "…" : title, action: #selector(openFromMenu), keyEquivalent: "")
       item.representedObject = visit.url
       item.toolTip = visit.url.absoluteString
-      menu.insertItem(item, at: menu.items.count - 2) // Above the line and Clear History
+      item.image = SiteIcon.known(for: visit.url)
+      menu.insertItem(item, at: place)
     }
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
+  private func item(_ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    return item
+  }
+
+  /// The menu of the button with three dots. Its items go to the window in use, as those of the menu bar do.
+  func makeMoreMenu(for browser: Browser) -> NSMenu {
+    let pages = NSMenu(title: "History")
+    pages.items = [item("Show All History", #selector(Browser.toggleHistory(_:)), "y"), .separator()]
+    pages.delegate = self
+    let history = NSMenuItem(title: "History", action: nil, keyEquivalent: "")
+    history.submenu = pages
+    let zoom = NSMenuItem(title: "Zoom", action: nil, keyEquivalent: "")
+    zoom.view = ZoomRow(browser)
+    let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    let version = NSMenuItem(title: "Version \(number)", action: nil, keyEquivalent: "") // Without an action it is grey
+    let menu = NSMenu(title: "Menu")
+    menu.items = [
+      item("New Tab", #selector(Browser.newTab(_:)), "t"),
+      item("New Window", #selector(newWindow(_:)), "n"),
+      .separator(),
+      history,
+      item("Downloads", #selector(showDownloads(_:)), ""),
+      item("Clear History…", #selector(clearHistory(_:)), ""),
+      .separator(),
+      zoom,
+      .separator(),
+      item("Block Ads on This Site", #selector(Browser.toggleAds(_:)), ""),
+      .separator(),
+      item("Copy Page for AI", #selector(Browser.copyForAI(_:)), "c", [.command, .shift]),
+      .separator(),
+      item("About Simple Browser", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+      item("Quit Simple Browser", #selector(NSApplication.terminate(_:)), "q"),
+      .separator(),
+      version,
+    ]
+    return menu
+  }
+
+  @objc func showDownloads(_ sender: Any?) { NSWorkspace.shared.open(Download.folder) }
+
   private func makeMenu() -> NSMenu {
-    func item(_ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-      let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-      item.keyEquivalentModifierMask = modifiers
-      return item
-    }
+    let zoomInToo = item("Zoom In", #selector(Browser.zoomIn(_:)), "=") // The same key without Shift
+    zoomInToo.isHidden = true
+    zoomInToo.allowsKeyEquivalentWhenHidden = true
     let menus: [(String, [NSMenuItem])] = [
       ("Simple Browser", [
         item("About Simple Browser", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
@@ -92,6 +140,12 @@ import AppKit
       ]),
       ("View", [
         item("Reload", #selector(Browser.reloadPage(_:)), "r"),
+        item("Block Ads on This Site", #selector(Browser.toggleAds(_:)), ""),
+        .separator(),
+        item("Actual Size", #selector(Browser.resetZoom(_:)), "0"),
+        item("Zoom In", #selector(Browser.zoomIn(_:)), "+"),
+        zoomInToo,
+        item("Zoom Out", #selector(Browser.zoomOut(_:)), "-"),
         .separator(),
         item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
       ]),

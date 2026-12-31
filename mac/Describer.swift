@@ -6,7 +6,7 @@ import WebKit
   static let world = WKContentWorld.world(name: "describe") // Pages can't see or change what runs in here
 
   /// describe.js was written for Electron and expects its way of sending messages, so give it the same thing here.
-  private static let script: WKUserScript = {
+  static let script: WKUserScript = {
     let file = Bundle.main.url(forResource: "describe", withExtension: "js")!
     let source = """
       (() => {
@@ -23,10 +23,8 @@ import WebKit
   }()
 
   static func add(to controller: WKUserContentController) {
-    // A tab opened by a page starts with that page's settings, so clear them first.
-    controller.removeAllUserScripts()
+    // A tab opened by a page starts with that page's settings, so clear them first. AdBlocker adds the script.
     controller.removeAllScriptMessageHandlers()
-    controller.addUserScript(script)
     controller.add(ClickHandler(), contentWorld: world, name: "clicked")
   }
 

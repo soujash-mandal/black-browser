@@ -27,14 +27,48 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Cmd+R | Reload |
 | Cmd+[ and Cmd+] | Back and forward |
 | Cmd+Y | History |
+| Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
 | Ctrl+Cmd+F | Full screen |
+| Option+> and Option+< | Play the video faster or slower |
+| Option+0 | Normal video speed |
+| Option+P | Float the video on top, or put it back |
+| Option+D | Show the qualities to download |
+
+The button with three dots at the top right has most of these in a menu, and opens the Downloads folder.
 
 ## History and suggestions
 
 The address bar suggests pages you have visited. Suggestions come only from your own history, and what you type is not sent anywhere until you open a page.
 The last 10,000 pages are kept in one file on your Mac, `~/Library/Application Support/Simple Browser/history.json`.
+The small icons of those sites (at most 1,000) are kept next to it, in `icons`, and go when a site's last page is removed.
 You can remove single pages on the history page, or everything with **Clear History**. Cookies stay, so you stay signed in to sites.
+
+## Ads
+
+Ads are blocked on every site, with WebKit's own blocker and [EasyList](https://easylist.to), a public list of where ads come from.
+The app downloads the list from easylist.to when it first opens and again every three days. No information about the pages you visit is sent.
+On YouTube, a small script also takes the ads out of the videos. YouTube changes often, so an ad may get through from time to time.
+
+A page can't send you to a site that EasyList knows is only there for ads, in the same tab or a new one. A short note says so, and you can still type the address yourself.
+
+If a site doesn't work, turn off **View > Block Ads on This Site**. That is remembered for the site.
+
+## Video tools
+
+A button with a play symbol shows next to **Copy for AI** while the page has a video. It opens a small panel:
+
+- **Speed:** from 0.25× to 3×. It stays for the next videos on the same page.
+- **Float on Top:** a small window that stays above other tabs and apps.
+- **Download:** shows the qualities that the video has, with their sizes. Click one to save it to Downloads as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime.
+
+You can close the panel while a video is being saved. The button shows how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to see the file in Finder or to stop the download.
+
+The shortcuts work after you click the page, but not while you type. They do nothing on a page without a video. Option+D doesn't work while the video fills the screen.
+
+Downloads need [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg: `brew install yt-dlp ffmpeg`. It works on the sites that yt-dlp knows, and on most others by the video's own address. Live and copy-protected videos can't be saved.
+yt-dlp gets the addresses of the page and its video, but not your sign-ins, so videos that need an account can't be saved either.
+Save only videos that you have the right to save.
 
 ## Copy for AI
 
@@ -48,6 +82,6 @@ Pictures are described only by their labels, and the contents of embedded pages 
 
 - There are no bookmarks, and tabs are not kept when you quit.
 - Closing the last window quits the app and stops any downloads.
-- Links that ask for a new window open in a new tab.
+- Links that ask for a new window open in a new tab. Pages can't open one without a click.
 - Sites can't use the camera, microphone or location.
 - The app is not signed by a registered developer, so build it yourself rather than passing the app on.

@@ -1,0 +1,579 @@
+import AppKit
+
+/// The video tools, under their button: speed, float and download. A download goes on when this is closed.
+final class VideoPanel: NSPanel, NSWindowDelegate {
+  static let width: CGFloat = 300
+  private unowned let browser: Browser
+  private(set) weak var shownTab: Tab?
+  private(set) var closedAt = 0.0 // When a click outside closed it
+  private let back = BarView(Style.front)
+  private let name = NSTextField(labelWithString: "")
+  private let speed: SpeedRow
+  private var float: PanelRow!
+  private let line = BarView(NSColor(white: 0.3, alpha: 1))
+  private var parts: [NSView] = [] // The rows about the download
+  private var shown = "" // What they stand for, so they are made again only when that changes
+  private var bar: ProgressLine?
+  private var percent: NSTextField?
+  private var usesKeys = false
+
+  init(_ browser: Browser) {
+    self.browser = browser
+    speed = SpeedRow(browser)
+    super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    isReleasedWhenClosed = false
+    isOpaque = false
+    backgroundColor = .clear
+    hasShadow = true
+    animationBehavior = .none
+    appearance = NSAppearance(named: .darkAqua)
+    collectionBehavior = [.fullScreenAuxiliary, .transient]
+    delegate = self
+    setAccessibilityLabel("Video Tools")
+    back.layer?.cornerRadius = Style.radius
+    back.layer?.borderWidth = 1
+    back.layer?.borderColor = NSColor(white: 0.3, alpha: 1).cgColor
+    back.layer?.masksToBounds = true
+    contentView = back
+    name.font = .systemFont(ofSize: 13, weight: .semibold)
+    name.textColor = Style.text
+    name.lineBreakMode = .byTruncatingTail
+    float = PanelRow("Float on Top", symbol: "pip.enter") { [weak browser] in browser?.floatVideo(nil) }
+    [name, speed, float, line].forEach(back.addSubview)
+  }
+
+  override var canBecomeKey: Bool { true }
+
+  // MARK: Opening
+
+  func open(for tab: Tab, under button: NSView, withKeys: Bool) {
+    guard let window = button.window else { return }
+    shownTab = tab
+    usesKeys = withKeys
+    shown = ""
+    let place = window.convertToScreen(button.convert(button.bounds, to: nil))
+    let screen = window.screen?.visibleFrame ?? place
+    let x = max(screen.minX + Style.gap, min(place.maxX, screen.maxX - Style.gap) - VideoPanel.width)
+    setFrame(NSRect(x: x, y: place.minY - Style.gap, width: VideoPanel.width, height: 0), display: false)
+    refresh()
+    if parent !== window { parent?.removeChildWindow(self); window.addChildWindow(self, ordered: .above) }
+    makeFirstResponder(nil)
+    makeKeyAndOrderFront(nil)
+    if withKeys { focusDownload() }
+  }
+
+  func hide() {
+    guard let tab = shownTab else { return }
+    shownTab = nil
+    let window = parent, hadKeys = isKeyWindow
+    parent?.removeChildWindow(self)
+    orderOut(nil)
+    if hadKeys { window?.makeKey() }
+    tab.download.follow(tab)
+  }
+
+  func windowDidResignKey(_ notification: Notification) {
+    guard shownTab != nil else { return }
+    closedAt = ProcessInfo.processInfo.systemUptime
+    hide()
+  }
+
+  // MARK: Rows
+
+  func refresh() {
+    guard let tab = shownTab else { return }
+    let download = tab.download
+    let title = download.isAboutThisPage ? nil : download.info?.title
+    name.stringValue = title ?? VideoInfo.clean(tab.page.title ?? "")
+    if name.stringValue.isEmpty { name.stringValue = tab.page.url?.host ?? "Video" }
+    name.toolTip = name.stringValue
+    speed.show()
+    let floats = tab.video?.floating == true
+    float.set(floats ? "Put Back" : "Float on Top", symbol: floats ? "pip.exit" : "pip.enter")
+    float.isEnabled = tab.video != nil
+    showDownload(download)
+    arrange()
+  }
+
+  private func showDownload(_ download: VideoDownload) {
+    let kind: String
+    switch download.state {
+    case .idle: kind = "idle"
+    case .looking: kind = "looking"
+    case .choices: kind = "choices \(download.info?.date.timeIntervalSince1970 ?? 0)"
+    case .saving(let choice, _): kind = "saving \(choice.name)"
+    case .finishing(let choice): kind = "finishing \(choice.name)"
+    case .saved(let file, _): kind = "saved \(file.path)"
+    case .failed(let text, _): kind = "failed \(text)"
+    }
+    if kind != shown {
+      let hadFocus = usesKeys || parts.contains { ($0 as? PanelLine)?.hasFocus == true || $0 === firstResponder }
+      shown = kind
+      parts.forEach { $0.removeFromSuperview() }
+      (bar, percent) = (nil, nil)
+      parts = rows(for: download)
+      parts.forEach(back.addSubview)
+      if hadFocus { focusDownload() }
+      if case .looking = download.state {} else { usesKeys = false }
+    }
+    if case .saving(_, let progress) = download.state {
+      bar?.progress = progress
+      percent?.stringValue = "\(Int(progress * 100))%"
+    }
+  }
+
+  private func rows(for download: VideoDownload) -> [NSView] {
+    switch download.state {
+    case .idle:
+      return [PanelRow("Download", symbol: "arrow.down.to.line") { [weak download] in download?.look() }]
+    case .looking:
+      return [PanelLine("Looking for qualities…", spins: true)]
+    case .choices:
+      return [PanelLine("Download", symbol: "arrow.down.to.line")] + (download.info?.choices ?? []).map { choice in
+        let size = choice.size.map(sizeText) ?? ""
+        let row = PanelRow(choice.name, tag: choice.isBest ? "Best for Mac" : "", detail: size) { [weak download] in download?.save(choice) }
+        row.toolTip = size.isEmpty || choice.isExact ? nil : "About \(size)"
+        return row
+      }
+    case .saving(let choice, _), .finishing(let choice):
+      var ends = false
+      if case .finishing = download.state { ends = true }
+      let line = PanelLine(choice.name, symbol: "arrow.down.to.line", detail: ends ? "Finishing…" : "0%", buttons: [
+        PanelButton("xmark", "Stop Download", size: 11) { [weak download] in download?.stop() },
+      ])
+      let bar = ProgressLine()
+      bar.progress = ends ? 1 : 0
+      self.bar = bar
+      percent = ends ? nil : line.detail
+      return [line, bar]
+    case .saved(let file, let size):
+      let line = PanelLine("Saved", symbol: "checkmark.circle.fill", color: .systemGreen, detail: sizeText(size), buttons: [
+        PanelButton("folder", "Show in Finder", size: 13) { NSWorkspace.shared.activateFileViewerSelecting([file]) },
+      ])
+      line.toolTip = file.lastPathComponent
+      return [line, PanelRow("Download another quality", symbol: "arrow.down.to.line") { [weak download] in download?.chooseAgain() }]
+    case .failed(let text, let needsInstall):
+      let line = PanelLine(text, symbol: "exclamationmark.triangle.fill", color: .systemOrange, wraps: true)
+      let again = PanelRow("Try Again", symbol: "arrow.clockwise") { [weak download] in download?.look() }
+      let copy = PanelRow("Copy Command", symbol: "doc.on.doc") { [weak browser] in
+        browser?.clipboard.clearContents()
+        browser?.clipboard.setString(VideoDownload.command, forType: .string)
+      }
+      copy.toolTip = VideoDownload.command
+      return [line] + (needsInstall ? [copy] : []) + [again]
+    }
+  }
+
+  /// The top edge stays where it is.
+  private func arrange() {
+    let left = Style.gap, width = VideoPanel.width - 2 * Style.gap
+    var y = Style.gap
+    let height = name.intrinsicContentSize.height
+    name.frame = NSRect(x: 2 * Style.gap, y: y + (Style.control - height) / 2, width: width - 2 * Style.gap, height: height)
+    y += Style.control
+    for row in [speed, float] as [NSView] {
+      row.frame = NSRect(x: left, y: y, width: width, height: Style.control)
+      y += Style.control
+    }
+    line.frame = NSRect(x: 0, y: y + Style.gap, width: VideoPanel.width, height: 1)
+    y += 2 * Style.gap + 1
+    for part in parts {
+      let height = (part as? PanelLine)?.height(for: width) ?? (part is ProgressLine ? ProgressLine.height : Style.control)
+      part.frame = NSRect(x: left, y: y, width: width, height: height)
+      y += height
+    }
+    y += Style.gap
+    let top = frame.maxY
+    setFrame(NSRect(x: frame.minX, y: top - y, width: VideoPanel.width, height: y), display: true)
+    invalidateShadow()
+  }
+
+  // MARK: Keys
+
+  private var controls: [NSView] { // In the order they are on screen
+    ([speed, float] + parts).flatMap { view -> [NSView] in view is PanelRow ? [view] : view.subviews.filter { $0 is PanelButton } }
+      .filter { ($0 as? NSControl)?.isEnabled == true }
+  }
+
+  private func focusDownload() {
+    guard let first = parts.lazy.compactMap({ $0 as? PanelRow }).first(where: { $0.isBest }) ?? parts.lazy.compactMap({ $0 as? PanelRow }).first else { return }
+    makeFirstResponder(first)
+  }
+
+  override func keyDown(with event: NSEvent) {
+    switch event.keyCode {
+    case 53: hide() // Esc
+    case 125, 124: move(1)
+    case 126, 123: move(-1)
+    case 48: move(event.modifierFlags.contains(.shift) ? -1 : 1)
+    default: super.keyDown(with: event)
+    }
+  }
+
+  private func move(_ by: Int) {
+    let all = controls
+    guard !all.isEmpty else { return }
+    let now = all.firstIndex { $0 === firstResponder } ?? (by > 0 ? -1 : 0)
+    makeFirstResponder(all[(now + by + all.count) % all.count])
+  }
+}
+
+private func symbol(_ name: String, _ size: CGFloat = 13) -> NSImage? {
+  NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .medium))
+}
+
+/// Such as 84 MB or 1.2 GB.
+private func sizeText(_ bytes: Int) -> String {
+  let megabytes = Double(bytes) / 1_000_000
+  if megabytes < 1 { return "\(max(1, Int(megabytes * 1000))) KB" }
+  if megabytes < 9.95 { return megabytes.formatted(.number.precision(.fractionLength(0...1))) + " MB" }
+  return megabytes < 999.5 ? "\(Int(megabytes.rounded())) MB" : (megabytes / 1000).formatted(.number.precision(.fractionLength(0...1))) + " GB"
+}
+
+/// Where the text of every row starts, after its symbol.
+private let textStart = Style.gap + 20 + Style.gap
+
+/// A whole row to click.
+final class PanelRow: NSButton {
+  private let icon = NSImageView()
+  private let name = NSTextField(labelWithString: "")
+  private let tagText = NSTextField(labelWithString: "")
+  private let detail = NSTextField(labelWithString: "")
+  private let run: () -> Void
+  private var hovered = false { didSet { showState() } }
+  private var focused = false { didSet { showState() } }
+  let isBest: Bool
+  override var isEnabled: Bool { didSet { showState() } }
+
+  init(_ text: String, symbol: String? = nil, tag: String = "", detail: String = "", _ run: @escaping () -> Void) {
+    self.run = run
+    isBest = !tag.isEmpty
+    super.init(frame: .zero)
+    title = ""
+    isBordered = false
+    focusRingType = .none
+    wantsLayer = true
+    layer?.cornerRadius = Style.radius
+    name.font = .systemFont(ofSize: 13)
+    tagText.font = .systemFont(ofSize: 11)
+    self.detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    tagText.stringValue = tag
+    self.detail.stringValue = detail
+    [icon, name, tagText, self.detail].forEach(addSubview)
+    target = self
+    action = #selector(clicked)
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    set(text, symbol: symbol)
+    setAccessibilityLabel([text, tag, detail].filter { !$0.isEmpty }.joined(separator: ", "))
+    showState()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  func set(_ text: String, symbol name: String?) {
+    self.name.stringValue = text
+    icon.image = name.flatMap { symbol($0, $0.hasPrefix("pip") ? 11 : 13) } // That one is wider
+    setAccessibilityLabel(text)
+    needsLayout = true
+  }
+
+  @objc private func clicked() { run() }
+
+  private func showState() {
+    layer?.backgroundColor = isEnabled && (hovered || focused) ? NSColor(white: 1, alpha: 0.1).cgColor : nil
+    layer?.borderWidth = focused ? 1 : 0
+    layer?.borderColor = Style.dim.cgColor
+    name.textColor = isEnabled ? Style.text : Style.dim.withAlphaComponent(0.5)
+    icon.contentTintColor = name.textColor
+    tagText.textColor = Style.dim
+    detail.textColor = Style.dim
+  }
+
+  override func layout() {
+    super.layout()
+    func put(_ text: NSTextField, _ x: CGFloat, _ width: CGFloat) {
+      let height = text.intrinsicContentSize.height
+      text.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width, height: height)
+    }
+    icon.frame = NSRect(x: Style.gap, y: (bounds.height - 20) / 2, width: 20, height: 20)
+    let right = bounds.width - Style.gap - ceil(detail.intrinsicContentSize.width) - 4 // Text fields cut off the last letter at their own width
+    put(detail, right, bounds.width - Style.gap - right + 2)
+    let width = min(ceil(name.intrinsicContentSize.width) + 4, right - textStart - Style.gap)
+    put(name, textStart, width)
+    put(tagText, textStart + width + Style.gap / 2, max(0, right - textStart - width - 2 * Style.gap))
+  }
+
+  override var acceptsFirstResponder: Bool { isEnabled }
+  override var canBecomeKeyView: Bool { isEnabled }
+  override func becomeFirstResponder() -> Bool { focused = true; return true }
+  override func resignFirstResponder() -> Bool { focused = false; return true }
+  override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { nextResponder?.keyDown(with: event) } }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+  override func mouseEntered(with event: NSEvent) { hovered = true }
+  override func mouseExited(with event: NSEvent) { hovered = false }
+}
+
+/// A small button inside a row, which the keyboard can reach too.
+final class PanelButton: IconButton {
+  private let run: () -> Void
+
+  init(_ symbol: String, _ label: String, size: CGFloat, _ run: @escaping () -> Void) {
+    self.run = run
+    super.init(symbol, label, NSNull(), #selector(clicked), size: size)
+    target = self
+    focusRingType = .none
+    setAccessibilityLabel(label)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  @objc private func clicked() { run() }
+  override var acceptsFirstResponder: Bool { isEnabled }
+  override var canBecomeKeyView: Bool { isEnabled }
+  override func becomeFirstResponder() -> Bool { showFocus(true); return true }
+  override func resignFirstResponder() -> Bool { showFocus(false); return true }
+  private func showFocus(_ on: Bool) {
+    layer?.borderWidth = on ? 1 : 0
+    layer?.borderColor = Style.dim.cgColor
+  }
+  override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { nextResponder?.keyDown(with: event) } }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// A row that only says something, with small buttons at its end.
+final class PanelLine: BarView {
+  let detail = NSTextField(labelWithString: "")
+  private let icon = NSImageView()
+  private let name: NSTextField
+  private let spinner: NSProgressIndicator?
+  private let buttons: [PanelButton]
+  private let wraps: Bool
+
+  init(_ text: String, symbol name: String? = nil, color: NSColor = Style.text, detail: String = "", spins: Bool = false, wraps: Bool = false, buttons: [PanelButton] = []) {
+    self.name = wraps ? NSTextField(wrappingLabelWithString: text) : NSTextField(labelWithString: text)
+    self.buttons = buttons
+    self.wraps = wraps
+    spinner = spins ? NSProgressIndicator() : nil
+    super.init()
+    icon.image = name.flatMap { symbol($0) }
+    icon.contentTintColor = color
+    self.name.font = .systemFont(ofSize: 13)
+    self.name.textColor = Style.text
+    self.name.isSelectable = false
+    self.detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    self.detail.textColor = Style.dim
+    self.detail.alignment = .right
+    self.detail.stringValue = detail
+    ([icon, self.name, self.detail] + buttons).forEach(addSubview)
+    if let spinner {
+      spinner.style = .spinning
+      spinner.controlSize = .small
+      spinner.startAnimation(nil)
+      addSubview(spinner)
+    }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  var hasFocus: Bool { buttons.contains { $0 === window?.firstResponder } }
+
+  func height(for width: CGFloat) -> CGFloat {
+    guard wraps else { return Style.control }
+    return max(Style.control, ceil(textSize(width).height) + 12)
+  }
+
+  private func textSize(_ width: CGFloat) -> NSSize {
+    name.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - textStart - Style.gap, height: 1000))
+  }
+
+  override func layout() {
+    super.layout()
+    icon.frame = NSRect(x: Style.gap, y: (Style.control - 20) / 2, width: 20, height: 20)
+    spinner?.frame = NSRect(x: Style.gap + 2, y: (Style.control - 16) / 2, width: 16, height: 16)
+    var right = bounds.width
+    for button in buttons.reversed() {
+      right -= Style.control
+      button.frame.origin = NSPoint(x: right, y: 0)
+    }
+    if buttons.isEmpty { right -= Style.gap }
+    let height = detail.intrinsicContentSize.height
+    let width: CGFloat = detail.stringValue.isEmpty ? 0 : 88
+    detail.frame = NSRect(x: right - width, y: (Style.control - height) / 2, width: width, height: height)
+    let size = wraps ? textSize(bounds.width) : name.intrinsicContentSize
+    name.frame = NSRect(x: textStart, y: wraps ? 6 : (Style.control - size.height) / 2, width: max(0, detail.frame.minX - textStart), height: ceil(size.height))
+  }
+}
+
+/// How far a download is.
+final class ProgressLine: BarView {
+  static let height: CGFloat = 12
+  private let track = BarView(NSColor(white: 1, alpha: 0.15)), fill = BarView(Style.text)
+  var progress = 0.0 { didSet { needsLayout = true; setAccessibilityValue(progress) } }
+
+  init() {
+    super.init()
+    for view in [track, fill] { view.layer?.cornerRadius = 2; addSubview(view) }
+    setAccessibilityElement(true)
+    setAccessibilityRole(.progressIndicator)
+    setAccessibilityLabel("Download")
+    setAccessibilityMinValue(0)
+    setAccessibilityMaxValue(1)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layout() {
+    super.layout()
+    track.frame = NSRect(x: Style.gap, y: 4, width: bounds.width - 2 * Style.gap, height: 4)
+    fill.frame = track.frame
+    fill.frame.size.width = progress > 0 ? max(4, track.frame.width * progress) : 0
+  }
+}
+
+/// The row that sets the speed.
+final class SpeedRow: BarView {
+  private unowned let browser: Browser
+  private let icon = NSImageView()
+  private let name = NSTextField(labelWithString: "Speed")
+  private let speed = NSTextField(labelWithString: "")
+  private var slower, faster, normal: PanelButton!
+
+  init(_ browser: Browser) {
+    self.browser = browser
+    super.init()
+    slower = PanelButton("minus", "Slower (Option+<)", size: 12) { [weak self] in self?.change(-0.25) }
+    faster = PanelButton("plus", "Faster (Option+>)", size: 12) { [weak self] in self?.change(0.25) }
+    normal = PanelButton("arrow.counterclockwise", "Normal Speed (Option+0)", size: 12) { [weak self] in self?.change(0) }
+    icon.image = symbol("gauge.with.dots.needle.67percent")
+    name.font = .systemFont(ofSize: 13)
+    speed.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    speed.alignment = .center
+    [icon, name, slower, speed, faster, normal].forEach(addSubview)
+    show()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func change(_ by: Double) {
+    browser.changeSpeed(by: by)
+    show()
+  }
+
+  func show() {
+    let now = browser.active?.video?.speed
+    slower.isEnabled = now.map { $0 > Media.speeds.lowerBound } ?? false
+    faster.isEnabled = now.map { $0 < Media.speeds.upperBound } ?? false
+    normal.isEnabled = now.map { $0 != 1 } ?? false
+    speed.stringValue = (now ?? 1).formatted(.number.precision(.fractionLength(0...2))) + "×"
+    name.textColor = now == nil ? Style.dim.withAlphaComponent(0.5) : Style.text
+    speed.textColor = name.textColor
+    icon.contentTintColor = name.textColor
+  }
+
+  override func layout() {
+    super.layout()
+    icon.frame = NSRect(x: Style.gap, y: (bounds.height - 20) / 2, width: 20, height: 20)
+    var x = bounds.width - Style.control
+    normal.frame.origin = NSPoint(x: x, y: 0)
+    x -= Style.control
+    faster.frame.origin = NSPoint(x: x, y: 0)
+    let height = speed.intrinsicContentSize.height
+    x -= 48
+    speed.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: 48, height: height)
+    slower.frame.origin = NSPoint(x: x - Style.control, y: 0)
+    name.frame = NSRect(x: textStart, y: speed.frame.minY, width: max(0, slower.frame.minX - textStart), height: height)
+  }
+}
+
+/// The button of the video tools. It also shows how the tab's download is going.
+final class VideoButton: OpenerButton {
+  enum Mark: Equatable { case none, progress(Double), done, failed }
+  private let track = CALayer(), fill = CALayer(), dot = CALayer()
+  private let tick = CAShapeLayer()
+
+  var mark = Mark.none {
+    didSet {
+      guard mark != oldValue else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      var progress: Double?
+      if case .progress(let now) = mark { progress = now }
+      track.isHidden = progress == nil
+      fill.isHidden = progress == nil
+      fill.frame.size.width = track.frame.width * (progress ?? 0)
+      dot.isHidden = mark != .done && mark != .failed
+      dot.backgroundColor = (mark == .done ? NSColor.systemGreen : .systemOrange).cgColor
+      dot.frame = mark == .done ? CGRect(x: 15, y: 15, width: 12, height: 12) : CGRect(x: 18, y: 17, width: 8, height: 8)
+      dot.cornerRadius = dot.frame.width / 2
+      tick.isHidden = mark != .done
+      CATransaction.commit()
+      switch mark {
+      case .none: setAccessibilityValue(nil)
+      case .progress(let now): setAccessibilityValue("Downloading, \(Int(now * 100))%")
+      case .done: setAccessibilityValue("Video saved")
+      case .failed: setAccessibilityValue("Download failed")
+      }
+    }
+  }
+
+  init(_ target: AnyObject, _ action: Selector) {
+    super.init("play.rectangle", "Video Tools", target, action)
+    setAccessibilityLabel("Video Tools")
+    track.backgroundColor = NSColor(white: 1, alpha: 0.25).cgColor
+    fill.backgroundColor = Style.text.cgColor
+    track.frame = CGRect(x: 5, y: 24, width: 18, height: 2)
+    fill.frame = track.frame
+    for bar in [track, fill] { bar.cornerRadius = 1 }
+    dot.borderWidth = 1
+    dot.borderColor = Style.front.cgColor
+    let shape = CGMutablePath()
+    shape.addLines(between: [CGPoint(x: 3.5, y: 6.2), CGPoint(x: 5.3, y: 8), CGPoint(x: 8.6, y: 4.3)])
+    tick.path = shape
+    tick.fillColor = nil
+    tick.strokeColor = .white
+    tick.lineWidth = 1.5
+    tick.lineCap = .round
+    tick.lineJoin = .round
+    dot.addSublayer(tick)
+    for part in [track, fill, dot] { part.isHidden = true; layer?.addSublayer(part) }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+}
+
+/// A short message over the lower right of the page. It takes no clicks and no keys.
+final class Toast: BarView {
+  private let text = NSTextField(labelWithString: "")
+  private var count = 0
+  private var standing: String? // One that stays, and comes back after a short one
+
+  init() {
+    super.init(Style.front)
+    layer?.cornerRadius = Style.radius
+    layer?.borderWidth = 1
+    layer?.borderColor = NSColor(white: 0.3, alpha: 1).cgColor
+    text.font = .systemFont(ofSize: 13)
+    text.textColor = Style.text
+    text.lineBreakMode = .byTruncatingMiddle
+    addSubview(text)
+    autoresizingMask = [.minXMargin, .maxYMargin]
+    isHidden = true
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  func show(_ message: String, stays: Bool, ends: Bool, in content: NSView) {
+    if stays { standing = message } else if ends { standing = nil }
+    count += 1
+    let shown = count
+    text.stringValue = message
+    let size = text.intrinsicContentSize
+    let width = min(320, content.bounds.width - 4 * Style.gap, ceil(size.width) + 3 * Style.gap)
+    frame = NSRect(x: content.bounds.width - width - 2 * Style.gap, y: 2 * Style.gap, width: width, height: Style.control + Style.gap)
+    text.frame = NSRect(x: 1.5 * Style.gap, y: (frame.height - size.height) / 2, width: width - 3 * Style.gap, height: size.height)
+    content.addSubview(self, positioned: .above, relativeTo: nil) // Also above a tab that came later
+    isHidden = false
+    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    guard !stays else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak content] in
+      guard let self, shown == self.count else { return }
+      if let standing, let content { show(standing, stays: true, ends: false, in: content) } else { isHidden = true }
+    }
+  }
+}

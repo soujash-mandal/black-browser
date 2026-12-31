@@ -112,7 +112,7 @@ final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NS
 
   private func remove(_ row: Int) {
     guard let visit = visit(at: row) else { return }
-    History.shared.remove([visit.url])
+    History.shared.remove(visit.url)
     if let next = [row, row - 1].first(where: { self.visit(at: $0) != nil }) { table.selectRowIndexes([next], byExtendingSelection: false) }
   }
 
@@ -151,7 +151,7 @@ final class HistoryView: BarView, NSTableViewDataSource, NSTableViewDelegate, NS
   func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
     switch lines[row] {
     case .day(let day): DayCell(day)
-    case .visit(let visit): VisitCell(visit) { History.shared.remove([visit.url]) }
+    case .visit(let visit): VisitCell(visit) { History.shared.remove(visit.url) }
     }
   }
 }

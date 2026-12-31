@@ -5,6 +5,7 @@ final class SuggestionList: NSPanel {
   private(set) var visits: [Visit] = []
   private(set) var chosen: Int? { didSet { rows.enumerated().forEach { $1.isChosen = $0 == chosen } } }
   private var rows: [SuggestionRow] = []
+  private(set) var isPaused = false // Hidden only until the window is in use again
   var onPick: (Visit) -> Void = { _ in }
 
   init() {
@@ -21,7 +22,7 @@ final class SuggestionList: NSPanel {
     back.layer?.borderColor = NSColor(white: 0.3, alpha: 1).cgColor
     back.layer?.masksToBounds = true
     contentView = back
-    NotificationCenter.default.addObserver(self, selector: #selector(hide), name: NSApplication.didResignActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(pause), name: NSApplication.didResignActiveNotification, object: nil)
   }
 
   override var canBecomeKey: Bool { false }
@@ -45,7 +46,14 @@ final class SuggestionList: NSPanel {
     orderFront(nil)
   }
 
-  @objc func hide() {
+  @objc func pause() {
+    guard isVisible else { return }
+    hide()
+    isPaused = true
+  }
+
+  func hide() {
+    isPaused = false
     parent?.removeChildWindow(self)
     orderOut(nil)
     visits = []
@@ -96,7 +104,7 @@ private final class SuggestionRow: BarView {
 
   override func layout() {
     super.layout()
-    icon.frame = NSRect(x: Style.gap, y: (bounds.height - 16) / 2, width: 16, height: 16)
+    icon.frame = NSRect(x: Style.gap / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
     let height = text.intrinsicContentSize.height
     text.frame = NSRect(x: icon.frame.maxX + Style.gap, y: (bounds.height - height) / 2, width: max(0, bounds.width - icon.frame.maxX - 2 * Style.gap), height: height)
   }
@@ -126,7 +134,15 @@ extension Browser: NSTextFieldDelegate {
       editor.string = completion.text
       editor.setSelectedRange(NSRange(location: text.utf16.count, length: completion.text.utf16.count - text.utf16.count))
     }
-    suggestions.show(History.shared.suggest(text), for: text, under: row.field)
+    showSuggestions()
+    showIcon()
+  }
+
+  private func showSuggestions() { suggestions.show(History.shared.suggest(typing), for: typing, under: row.field) }
+
+  /// Brings the list back after another window or app was in use.
+  func resumeSuggestions() {
+    if suggestions.isPaused, row.address.window?.isKeyWindow == true, row.address.currentEditor() != nil { showSuggestions() }
   }
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -137,6 +153,7 @@ extension Browser: NSTextFieldDelegate {
       completion = visit.map { ($0.url.absoluteString, $0.url) }
       textView.string = visit?.url.absoluteString ?? typing
       textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
+      showIcon()
       return true
     case #selector(NSResponder.cancelOperation(_:)):
       // First back to what was typed, then to the page's own address.
@@ -149,6 +166,7 @@ extension Browser: NSTextFieldDelegate {
         focusAddress(nil)
       }
       completion = nil
+      showIcon()
       return true
     default:
       return false

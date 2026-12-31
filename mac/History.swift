@@ -38,6 +38,18 @@ struct Visit: Codable {
   }
 }
 
+/// Files that only this user can read.
+enum PrivateFile {
+  /// Made for this user only from the start, then put in place in one step.
+  static func write(_ data: Data, to file: URL) {
+    let files = FileManager.default
+    try? files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let new = file.appendingPathExtension("new")
+    guard files.createFile(atPath: new.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
+    if rename(new.path, file.path) != 0 { try? files.removeItem(at: new) }
+  }
+}
+
 /// The pages that were visited. It is kept in one file on this Mac and never sent anywhere.
 @MainActor final class History {
   static var shared = History(file: History.place(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]))
@@ -45,6 +57,7 @@ struct Visit: Codable {
   private static let limit = 10_000
 
   private let file: URL?
+  var folder: URL? { file?.deletingLastPathComponent() }
   private var visits: [URL: Visit] = [:] { didSet { sorted = nil } }
   private var sorted: [Visit]?
   private let writer = DispatchQueue(label: "history") // Writes away from the screen's thread
@@ -83,7 +96,7 @@ struct Visit: Codable {
     guard let url = History.clean(url) else { return }
     let old = visits[url]
     visits[url] = Visit(url: url, title: title.isEmpty ? old?.title ?? "" : title, count: (old?.count ?? 0) + 1, last: Date())
-    if visits.count > History.limit, let oldest = recent().last { visits[oldest.url] = nil }
+    if visits.count > History.limit, let oldest = recent().last { drop(oldest.url) }
     save()
   }
 
@@ -93,8 +106,24 @@ struct Visit: Codable {
     save()
   }
 
-  func remove(_ urls: [URL]) { urls.forEach { visits[$0] = nil }; save() }
-  func removeAll() { visits = [:]; save(); saveNow() }
+  func remove(_ url: URL) { drop(url); save() }
+
+  func removeAll() {
+    visits = [:]
+    SiteIcon.forgetAll()
+    save()
+    saveNow()
+  }
+
+  /// A site's icon goes with its last page.
+  private func drop(_ url: URL) {
+    visits[url] = nil
+    let site = SiteIcon.site(of: url.host)
+    if !has(site) { SiteIcon.forget(site) }
+  }
+
+  /// Whether a page of the site was visited.
+  func has(_ site: String) -> Bool { !site.isEmpty && visits.values.contains { $0.start.hasPrefix(site) && SiteIcon.site(of: $0.url.host) == site } }
 
   /// Only web pages, and never a name or password that was part of the address.
   private static func clean(_ url: URL) -> URL? {
@@ -117,19 +146,9 @@ struct Visit: Codable {
     if saving, let file {
       saving = false
       let all = Array(visits.values)
-      writer.async { History.write(all, to: file) }
+      writer.async { if let data = try? JSONEncoder().encode(all) { PrivateFile.write(data, to: file) } }
     }
     if wait { writer.sync {} }
-  }
-
-  nonisolated private static func write(_ visits: [Visit], to file: URL) {
-    let files = FileManager.default
-    try? files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    // Made for this user only from the start, then put in place in one step.
-    let new = file.appendingPathExtension("new")
-    guard let data = try? JSONEncoder().encode(visits),
-          files.createFile(atPath: new.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-    if rename(new.path, file.path) != 0 { try? files.removeItem(at: new) }
   }
 
   // MARK: Questions

@@ -12,8 +12,21 @@ import WebKit
   var typed = "" // An address that could not be opened, kept so it can be corrected
   var request: URLRequest? // The last one for the whole page
   var askedAgain = false
+  var chosen: URL? // The address someone asked for, until its page arrives
+  var opener: URL? // The page that opened this tab
+  var stopped = "" // The ad site that the page tried to go to
+  var videos: [String: Video] = [:] // One for each frame that has one
+  let download = VideoDownload()
   var watching: [NSKeyValueObservation] = []
   weak var sheet: NSWindow? // A question from the page that is waiting for an answer
+
+  /// The one the video tools are for.
+  var video: Video? {
+    videos.values.max { a, b in
+      if a.floating != b.floating { return b.floating }
+      return a.playing == b.playing ? a.area < b.area : b.playing
+    }
+  }
 
   /// Answers the page's question with Cancel.
   func dismissSheet() { if let sheet { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) } }
@@ -22,6 +35,7 @@ import WebKit
     page = WKWebView(frame: .zero, configuration: configuration)
     page.allowsBackForwardNavigationGestures = true
     page.underPageBackgroundColor = .black
+    download.tab = self
   }
 }
 
@@ -46,6 +60,8 @@ final class BrowserWindow: NSWindow {
   var clipboard = NSPasteboard.general
   static var dataStore = WKWebsiteDataStore.default()
   private var copyShown = 0
+  private lazy var panel = VideoPanel(self)
+  private let toast = Toast()
   let suggestions = SuggestionList()
   private(set) var history: HistoryView? // While it is shown, over the page
   var typing = "" // What was really typed, without the part that was filled in
@@ -114,8 +130,12 @@ final class BrowserWindow: NSWindow {
 
   @discardableResult private func addTab(_ configuration: WKWebViewConfiguration) -> Tab {
     Describer.add(to: configuration.userContentController)
+    Media.prepare(configuration)
+    AdBlocker.prepare(configuration.userContentController, for: nil)
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically = false // Only after a click
     configuration.preferences.isElementFullscreenEnabled = true // For videos
     let tab = Tab(configuration)
+    tab.download.browser = self
     tab.page.navigationDelegate = self
     tab.page.uiDelegate = self
     tab.page.frame = content.bounds
@@ -138,6 +158,7 @@ final class BrowserWindow: NSWindow {
   }
 
   func select(_ tab: Tab) {
+    panel.hide()
     active = tab
     suggestions.hide()
     showHistory(false)
@@ -187,6 +208,7 @@ final class BrowserWindow: NSWindow {
     guard let active else { return }
     for (index, tab) in tabs.enumerated() {
       remember(tab)
+      tab.download.follow(tab)
       let title = tab.page.title ?? ""
       tab.view.show(!title.isEmpty ? title : tab.page.url?.host ?? "New Tab", icon: tab.icon, selected: tab === active)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
@@ -202,6 +224,8 @@ final class BrowserWindow: NSWindow {
     if row.address.currentEditor() == nil { // Not while an address is being typed
       row.address.stringValue = active.typed.isEmpty ? active.page.url?.absoluteString ?? "" : active.typed
     }
+    showIcon()
+    showVideoTools()
   }
 
   // MARK: History
@@ -236,6 +260,16 @@ final class BrowserWindow: NSWindow {
 
   // MARK: Addresses
 
+  /// The icon at the start of the address field belongs to the address that is in it.
+  func showIcon() {
+    let shown = row.address.currentEditor()?.string ?? row.address.stringValue
+    if let url = active.page.url, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
+      row.icon.image = icon
+    } else {
+      row.icon.image = SiteIcon.known(for: typedURL(shown))
+    }
+  }
+
   /// What the address field stands for, if it is an address.
   private func typedURL(_ text: String) -> URL? { completion?.text == text ? completion?.url : Browser.url(from: text) }
 
@@ -267,8 +301,13 @@ final class BrowserWindow: NSWindow {
     completion = nil
     active.error = ""
     active.typed = ""
-    active.page.load(URLRequest(url: url))
+    load(url)
     update()
+  }
+
+  private func load(_ url: URL) {
+    active.chosen = url
+    active.page.load(URLRequest(url: url))
   }
 
   /// There is no search engine: the text has to be an address.
@@ -306,6 +345,103 @@ final class BrowserWindow: NSWindow {
     }
   }
 
+  /// Opens the menu under its button, with their right edges in line.
+  @objc func openMenu(_ sender: Any?) {
+    if let menu = (NSApp.delegate as? AppDelegate)?.makeMoreMenu(for: self) { show(menu, under: row.menuButton) }
+  }
+
+  private func show(_ menu: NSMenu, under button: NSButton) {
+    suggestions.hide()
+    if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) } // The menu is about this window
+    menu.appearance = window.appearance
+    menu.update() // A tick makes it wider
+    menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.maxX - menu.size.width, y: button.bounds.maxY + Style.gap), in: button)
+  }
+
+  // MARK: Video tools
+
+  /// The button is there while the page has a video, and while its download runs or has a result that wasn't seen.
+  func showVideoTools() {
+    guard let active else { return }
+    let download = active.download
+    switch download.state {
+    case .saving(_, let progress): row.video.mark = .progress(progress)
+    case .finishing: row.video.mark = .progress(1)
+    case .saved where !download.isSeen: row.video.mark = .done
+    case .failed where !download.isSeen: row.video.mark = .failed
+    default: row.video.mark = .none
+    }
+    let hide = row.video.mark == .none && panel.shownTab == nil && (active.video == nil || history != nil || !active.error.isEmpty)
+    if row.video.isHidden != hide { row.video.isHidden = hide; row.needsLayout = true }
+    panel.refresh()
+  }
+
+  func isShowing(_ download: VideoDownload) -> Bool { panel.shownTab?.download === download }
+
+  @objc func openVideoPanel(_ sender: Any?) {
+    if ProcessInfo.processInfo.systemUptime - panel.closedAt < 0.3 { return } // This click closed it
+    openPanel()
+  }
+
+  private func openPanel(withKeys: Bool = false) {
+    suggestions.hide()
+    if panel.shownTab != nil { return panel.hide() }
+    if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) }
+    active.download.isSeen = true
+    row.layoutSubtreeIfNeeded()
+    panel.open(for: active, under: row.video, withKeys: withKeys)
+    showVideoTools()
+  }
+
+  /// A short message over the page. `stays` is for something that is still going on, until one with `ends`.
+  func showNote(_ text: String, stays: Bool = false, ends: Bool = false) { toast.show(text, stays: stays, ends: ends, in: content) }
+
+  func useVideoKey(_ key: String, in tab: Tab) {
+    guard tab === active, tab.video != nil else { return }
+    switch key {
+    case "faster": changeSpeed(by: 0.25, note: true)
+    case "slower": changeSpeed(by: -0.25, note: true)
+    case "normal": changeSpeed(by: 0, note: true)
+    case "float": floatVideo(nil)
+    case "download":
+      guard tab.page.fullscreenState == .notInFullscreen, panel.shownTab == nil else { return } // The bar is not on screen then
+      switch tab.download.state {
+      case .idle, .failed: tab.download.look()
+      default: break
+      }
+      openPanel(withKeys: true)
+    default: break
+    }
+  }
+
+  /// 0 is back to the normal speed.
+  func changeSpeed(by step: Double, note: Bool = false) {
+    let tab = active!
+    guard let id = tab.videos.first(where: { $0.value.frame === tab.video?.frame })?.key, let now = tab.video?.speed else { return }
+    let speed = step == 0 ? 1 : min(Media.speeds.upperBound, max(Media.speeds.lowerBound, now + step))
+    tab.videos[id]?.speed = speed // At once, so a second click counts from here
+    if note { showNote("Speed \(speed.formatted(.number.precision(.fractionLength(0...2))))×") }
+    Task { _ = await Media.setSpeed(speed, in: tab) }
+  }
+
+  @objc func floatVideo(_ sender: Any?) {
+    let tab = active!
+    Task { if await !Media.toggleFloat(in: tab) { showNote("This video can't float") } }
+  }
+
+  // MARK: Zoom
+
+  private static let zooms: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
+  var zoom: CGFloat { active.page.pageZoom } // Each tab has its own
+  var hasZoom: Bool { history == nil && active.page.url != nil && active.error.isEmpty }
+
+  private func nextZoom(_ by: Int) -> CGFloat? { by > 0 ? Browser.zooms.first { $0 > zoom + 0.001 } : Browser.zooms.last { $0 < zoom - 0.001 } }
+  func canZoom(_ by: Int) -> Bool { hasZoom && nextZoom(by) != nil }
+
+  @objc func zoomIn(_ sender: Any?) { if canZoom(1), let next = nextZoom(1) { active.page.pageZoom = next } }
+  @objc func zoomOut(_ sender: Any?) { if canZoom(-1), let next = nextZoom(-1) { active.page.pageZoom = next } }
+  @objc func resetZoom(_ sender: Any?) { if hasZoom { active.page.pageZoom = 1 } }
+
   @objc func goBack(_ sender: Any?) { active.page.goBack() }
   @objc func goForward(_ sender: Any?) { active.page.goForward() }
   /// An address that is still on its way: the page before it is the one on screen.
@@ -315,13 +451,14 @@ final class BrowserWindow: NSWindow {
 
   // Not called reload: WKWebView has its own, which would get the menu's Cmd+R first.
   @objc func reloadPage(_ sender: Any?) {
-    if let url = pending ?? Browser.url(from: active.typed) { active.page.load(URLRequest(url: url)) } // Not the page before it
+    if let url = pending ?? Browser.url(from: active.typed) { load(url) } // Not the page before it
     else if active.typed.isEmpty { active.page.reload() }
   }
 
   @objc func reloadOrStop(_ sender: Any?) {
     guard active.page.isLoading else { return reloadPage(sender) }
     if let pending { active.typed = pending.absoluteString } // Keep it, so it can be tried again
+    active.chosen = nil
     active.page.stopLoading()
     update()
   }
@@ -332,15 +469,52 @@ final class BrowserWindow: NSWindow {
     case #selector(goForward): active.page.canGoForward
     case #selector(reloadPage): canReload
     case #selector(copyForAI): hasPage
+    case #selector(zoomIn): canZoom(1)
+    case #selector(zoomOut): canZoom(-1)
+    case #selector(resetZoom): hasZoom && zoom != 1
+    case #selector(toggleAds): showAdState(item)
     default: true
     }
+  }
+
+  /// For a site that doesn't work without its ads.
+  @objc func toggleAds(_ sender: Any?) {
+    guard hasPage, let url = active.page.url else { return }
+    AdBlocker.toggle(for: url)
+    reloadPage(sender)
+  }
+
+  private func showAdState(_ item: NSMenuItem) -> Bool {
+    item.state = AdBlocker.isOn(for: active.page.url) ? .on : .off
+    return hasPage
   }
 
   // MARK: Pages
 
   func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-    if action.targetFrame?.isMainFrame == true { tabs.first { $0.page === page }?.request = action.request }
+    if action.targetFrame?.isMainFrame != false, stopAd(action, in: page) { return decisionHandler(.cancel) }
+    if action.targetFrame?.isMainFrame == true {
+      tabs.first { $0.page === page }?.request = action.request
+      AdBlocker.prepare(page.configuration.userContentController, for: action.request.url)
+    }
     decisionHandler(action.shouldPerformDownload ? .download : .allow)
+  }
+
+  /// Keeps a page from sending someone to an ad site, in this tab or a new one. Addresses they chose themselves always open.
+  private func stopAd(_ action: WKNavigationAction, in page: WKWebView) -> Bool {
+    guard ![.backForward, .reload].contains(action.navigationType), let url = action.request.url, let tab = tabs.first(where: { $0.page === page }) else { return false }
+    let shown = page.backForwardList.currentItem?.url
+    let isEmpty = shown?.host == nil
+    guard AdBlocker.isAd(url, from: tab.chosen ?? (isEmpty ? tab.opener : shown)), let ad = url.host else { return false }
+    if tab.stopped != ad { showNote("Blocked a jump to \(ad)") } // Once, as some pages keep trying
+    tab.stopped = ad
+    if let chosen = tab.chosen {
+      tab.typed = chosen.absoluteString
+      tab.chosen = nil
+    } else if isEmpty, tab.opener != nil, tabs.count > 1 {
+      DispatchQueue.main.async { self.close(tab) } // Opened only for the ad
+    }
+    return true
   }
 
   /// Saves only what the site sends as a file, or what can't be shown. Everything else is a page.
@@ -354,7 +528,10 @@ final class BrowserWindow: NSWindow {
       return
     }
     if response.isForMainFrame { tabs.first { $0.page === page }?.askedAgain = false }
-    if let answer, [204, 205].contains(answer.statusCode) { return decisionHandler(.cancel) } // Nothing to show, so stay on the page
+    if let answer, [204, 205].contains(answer.statusCode) { // Nothing to show, so stay on the page
+      if response.isForMainFrame { tabs.first { $0.page === page }?.chosen = nil }
+      return decisionHandler(.cancel)
+    }
     let isFile = (answer?.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased().hasPrefix("attachment")
     decisionHandler(isFile || !response.canShowMIMEType ? .download : .allow)
   }
@@ -378,6 +555,7 @@ final class BrowserWindow: NSWindow {
 
   private func save(_ download: WKDownload, from page: WKWebView) {
     Download.start(download, in: self)
+    tabs.first { $0.page === page }?.chosen = nil // It was a file, so the page stays
     // A tab that was opened only for the download has nothing to show.
     if tabs.count > 1, page.backForwardList.currentItem == nil, let tab = tabs.first(where: { $0.page === page }) { close(tab) }
   }
@@ -392,6 +570,9 @@ final class BrowserWindow: NSWindow {
   func webView(_ page: WKWebView, didCommit navigation: WKNavigation!) {
     guard let tab = tabs.first(where: { $0.page === page }) else { return }
     tab.typed = ""
+    tab.chosen = nil
+    tab.stopped = ""
+    tab.videos = [:]
     remember(tab, loaded: true)
     let site = page.url?.host ?? ""
     if site != tab.iconSite { tab.icon = nil } // Keep it within a site, so it doesn't flicker
@@ -415,6 +596,7 @@ final class BrowserWindow: NSWindow {
     let error = error as NSError
     if error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102) { return } // Stopped, or not a page
     guard let tab = tabs.first(where: { $0.page === page }) else { return }
+    tab.chosen = nil
     tab.error = error.localizedDescription
     tab.typed = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.absoluteString ?? ""
     update()
@@ -422,7 +604,9 @@ final class BrowserWindow: NSWindow {
 
   // A link that asks for a new window opens in a new tab.
   func webView(_ page: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-    addTab(configuration).page
+    let tab = addTab(configuration)
+    tab.opener = page.url
+    return tab.page
   }
 
   // No camera or microphone. The app never asks macOS for the location either, so pages can't get that.
@@ -433,11 +617,13 @@ final class BrowserWindow: NSWindow {
   // MARK: Window
 
   func windowDidMove(_ notification: Notification) { suggestions.hide() }
-  func windowDidResignKey(_ notification: Notification) { suggestions.hide() }
-  func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide() }
+  func windowDidResignKey(_ notification: Notification) { suggestions.pause() }
+  func windowDidBecomeKey(_ notification: Notification) { resumeSuggestions() }
+  func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide() }
 
   func windowDidResize(_ notification: Notification) {
     suggestions.hide()
+    panel.hide()
     fitBars()
   }
 
@@ -447,6 +633,7 @@ final class BrowserWindow: NSWindow {
 
   func windowWillClose(_ notification: Notification) {
     suggestions.hide()
+    panel.hide()
     for tab in tabs { tab.dismissSheet(); tab.watching = []; tab.page.removeFromSuperview() }
     onClose()
   }
@@ -459,6 +646,7 @@ final class BrowserWindow: NSWindow {
   func windowDidExitFullScreen(_ notification: Notification) { fitBars() }
   func windowWillExitFullScreen(_ notification: Notification) {
     suggestions.hide()
+    panel.hide()
     useFullScreenButtons(false)
   }
 

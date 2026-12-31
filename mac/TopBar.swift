@@ -27,8 +27,8 @@ class BarView: NSView {
 
 /// A small button with one of Apple's symbols, all at one size and weight.
 class IconButton: NSButton {
-  private var hovered = false { didSet { showState() } }
-  private var pressed = false { didSet { showState() } }
+  fileprivate var hovered = false { didSet { showState() } }
+  fileprivate var pressed = false { didSet { showState() } }
   override var isEnabled: Bool { didSet { showState() } }
 
   init(_ symbol: String, _ label: String, _ target: AnyObject, _ action: Selector, size: CGFloat = 14) {
@@ -129,6 +129,85 @@ final class ReloadButton: IconButton {
   }
 
   override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); turn() } // Going in or out of full screen stops it
+}
+
+/// A button that opens a menu, as soon as the mouse is down.
+class OpenerButton: IconButton {
+  override func mouseDown(with event: NSEvent) {
+    pressed = true
+    sendAction(action, to: target) // Returns when the menu closes
+    pressed = false
+    hovered = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false // The menu kept the mouse to itself
+  }
+}
+
+/// Three dots, one above the other.
+final class MenuButton: OpenerButton {
+  init(_ target: AnyObject, _ action: Selector) {
+    super.init("ellipsis", "Menu", target, action)
+    image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+      for y in [3.0, 8, 13] { NSBezierPath(ovalIn: NSRect(x: 6.5, y: y - 1.5, width: 3, height: 3)).fill() }
+      return true
+    }
+    image?.isTemplate = true
+    setAccessibilityLabel("Menu")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+}
+
+/// The line of the menu that sets how large the page is. The menu stays open, so it can be clicked again.
+final class ZoomRow: BarView {
+  private let browser: Browser
+  private let name = NSTextField(labelWithString: "Zoom")
+  private let percent = NSTextField(labelWithString: "")
+  private var less, more, full: IconButton!
+
+  init(_ browser: Browser) {
+    self.browser = browser
+    super.init()
+    let on = browser.window.styleMask.contains(.fullScreen)
+    less = IconButton("minus", "Zoom Out", self, #selector(zoomOut), size: 12)
+    more = IconButton("plus", "Zoom In", self, #selector(zoomIn), size: 12)
+    full = IconButton(on ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", on ? "Exit Full Screen" : "Enter Full Screen", self, #selector(fullScreen), size: 12)
+    name.font = .menuFont(ofSize: 0)
+    percent.font = .monospacedDigitSystemFont(ofSize: NSFont.menuFont(ofSize: 0).pointSize, weight: .regular)
+    percent.alignment = .center
+    [name, less, percent, more, full].forEach(addSubview)
+    frame.size = NSSize(width: 250, height: Style.control)
+    autoresizingMask = .width
+    show()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func show() {
+    less.isEnabled = browser.canZoom(-1)
+    more.isEnabled = browser.canZoom(1)
+    percent.stringValue = "\(Int((browser.zoom * 100).rounded()))%"
+    percent.textColor = browser.hasZoom ? .labelColor : .disabledControlTextColor
+    name.textColor = percent.textColor
+  }
+
+  @objc private func zoomIn() { browser.zoomIn(nil); show() }
+  @objc private func zoomOut() { browser.zoomOut(nil); show() }
+  @objc private func fullScreen() {
+    enclosingMenuItem?.menu?.cancelTracking()
+    browser.window.perform(#selector(NSWindow.toggleFullScreen(_:)), with: nil, afterDelay: 0) // Once the menu is gone
+  }
+
+  override func layout() {
+    super.layout()
+    var x = bounds.width - Style.gap - Style.control
+    full.frame.origin = NSPoint(x: x, y: 0)
+    x -= Style.gap + Style.control
+    more.frame.origin = NSPoint(x: x, y: 0)
+    let height = percent.intrinsicContentSize.height
+    x -= 48
+    percent.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: 48, height: height)
+    less.frame.origin = NSPoint(x: x - Style.control, y: 0)
+    let ticked = enclosingMenuItem?.menu?.items.contains { $0.state == .on } == true // Then macOS moves the other names to the right
+    let start: CGFloat = ticked ? 28 : 14
+    name.frame = NSRect(x: start, y: percent.frame.minY, width: max(0, less.frame.minX - start), height: height)
+  }
 }
 
 final class TabView: BarView {
@@ -233,20 +312,31 @@ final class TabStrip: BarView {
   }
 }
 
-/// Back, forward, reload, the address and Copy for AI.
+/// A click on it goes to the address field, instead of moving the window.
+private final class FieldIcon: NSImageView {
+  override var mouseDownCanMoveWindow: Bool { false }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with event: NSEvent) { sendAction(action, to: target) }
+}
+
+/// Back, forward, reload, the address, the video tools, Copy for AI and the menu.
 final class AddressRow: BarView {
   let back, forward: IconButton
   let reload: ReloadButton
   let address = NSTextField()
   let copy = NSButton(title: "", target: nil, action: nil)
+  let menuButton: MenuButton
+  let video: VideoButton // Hidden while there is no video and no download
   let field = BarView(Style.back)
-  private let note = NSTextField(labelWithString: "") // How a download is going
-  private var notes = 0
+  let icon: NSImageView = FieldIcon() // The site's, at the start of the field
 
   init(_ browser: Browser) {
     back = IconButton("chevron.left", "Back", browser, #selector(Browser.goBack(_:)))
     forward = IconButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)))
     reload = ReloadButton(browser, #selector(Browser.reloadOrStop(_:)))
+    menuButton = MenuButton(browser, #selector(Browser.openMenu(_:)))
+    video = VideoButton(browser, #selector(Browser.openVideoPanel(_:)))
+    video.isHidden = true
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
     address.placeholderString = "Enter a web address"
@@ -261,7 +351,11 @@ final class AddressRow: BarView {
     address.delegate = browser
     address.target = browser
     address.action = #selector(Browser.openAddress(_:))
-    field.addSubview(address)
+    icon.contentTintColor = Style.dim
+    icon.setAccessibilityElement(false)
+    icon.target = browser
+    icon.action = #selector(Browser.focusAddress(_:))
+    [icon, address].forEach(field.addSubview)
     copy.isBordered = false
     copy.wantsLayer = true
     copy.layer?.backgroundColor = Style.back.cgColor
@@ -269,23 +363,10 @@ final class AddressRow: BarView {
     copy.toolTip = "Copy what this tab shows as text, to paste into an AI chat"
     copy.target = browser
     copy.action = #selector(Browser.copyForAI(_:))
-    note.font = .systemFont(ofSize: 13)
-    note.textColor = Style.dim
-    note.lineBreakMode = .byTruncatingMiddle
-    [back, forward, reload, field, note, copy].forEach(addSubview)
+    [back, forward, reload, field, video, copy, menuButton].forEach(addSubview)
     showCopy("Copy for AI")
   }
   required init?(coder: NSCoder) { fatalError() }
-
-  func showNote(_ text: String, stays: Bool = false) {
-    note.stringValue = text
-    note.toolTip = text
-    needsLayout = true
-    notes += 1
-    let shown = notes
-    guard !stays, !text.isEmpty else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if shown == self.notes { self.showNote("") } }
-  }
 
   func showCopy(_ text: String) {
     copy.attributedTitle = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.text])
@@ -309,12 +390,14 @@ final class AddressRow: BarView {
       x += Style.control + Style.gap
     }
     let copyWidth = ceil(copy.attributedTitle.size().width) + 3 * Style.gap
-    copy.frame = NSRect(x: bounds.width - copyWidth - Style.gap, y: Style.gap, width: copyWidth, height: Style.control)
+    menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: Style.gap)
+    copy.frame = NSRect(x: menuButton.frame.minX - copyWidth - Style.gap, y: Style.gap, width: copyWidth, height: Style.control)
     let height = address.intrinsicContentSize.height
-    let noteWidth = note.stringValue.isEmpty ? 0 : min(ceil(note.intrinsicContentSize.width) + Style.gap, bounds.width / 3)
-    let right = copy.frame.minX - Style.gap
-    note.frame = NSRect(x: right - noteWidth, y: (Style.rowHeight - height) / 2, width: noteWidth, height: height)
-    field.frame = NSRect(x: x, y: Style.gap, width: max(0, right - x - (noteWidth > 0 ? noteWidth + Style.gap : 0)), height: Style.control)
-    address.frame = NSRect(x: Style.gap, y: (Style.control - height) / 2, width: max(0, field.frame.width - 2 * Style.gap), height: height)
+    video.frame.origin = NSPoint(x: copy.frame.minX - Style.control - Style.gap, y: Style.gap)
+    let right = (video.isHidden ? copy : video).frame.minX - Style.gap
+    field.frame = NSRect(x: x, y: Style.gap, width: max(0, right - x), height: Style.control)
+    icon.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16)
+    let start = icon.frame.maxX + Style.gap
+    address.frame = NSRect(x: start, y: (Style.control - height) / 2, width: max(0, field.frame.width - start - Style.gap), height: height)
   }
 }
