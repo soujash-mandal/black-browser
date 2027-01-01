@@ -669,7 +669,7 @@ final class Toast: BarView {
   private let text = NSTextField(labelWithString: "")
   private var count = 0
   private var undo: (() -> Void)?
-  private lazy var button = NSButton(title: "Undo", target: self, action: #selector(clicked))
+  private lazy var button = NSButton(title: "", target: self, action: #selector(clicked))
   private var standing: String? // One that stays, and comes back after a short one
 
   init() {
@@ -682,7 +682,6 @@ final class Toast: BarView {
     text.lineBreakMode = .byTruncatingMiddle
     addSubview(text)
     button.isBordered = false
-    button.attributedTitle = NSAttributedString(string: "Undo", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: Style.text])
     button.wantsLayer = true
     button.layer?.cornerRadius = 6
     addSubview(button)
@@ -706,12 +705,13 @@ final class Toast: BarView {
     undo?()
   }
 
-  func show(_ message: String, stays: Bool, ends: Bool, undo: (() -> Void)? = nil, in content: NSView) {
+  func show(_ message: String, stays: Bool, ends: Bool, button title: String = "Undo", undo: (() -> Void)? = nil, in content: NSView) {
     if stays { standing = message } else if ends { standing = nil }
     count += 1
     let shown = count
     self.undo = undo
     button.isHidden = undo == nil
+    button.attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: Style.text])
     let end = undo == nil ? 0 : 56.0
     text.stringValue = message
     let size = text.intrinsicContentSize

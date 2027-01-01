@@ -77,6 +77,7 @@ import AppKit
     alert.addButton(withTitle: "Cancel")
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     History.shared.removeAll()
+    NewTabs.forget()
     VideoPlaces.clear()
   }
 

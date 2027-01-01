@@ -73,6 +73,9 @@ On YouTube, a small script also takes the ads out of the videos. YouTube changes
 A page can't send you to a site that is known to be there only for ads, in the same tab or a new one. A short note says so, and you can still type the address yourself.
 The app knows these sites from EasyList and from [HaGeZi's Pop-Up Ads](https://github.com/hagezi/dns-blocklists), a public list that it downloads from GitHub. New ad sites appear every day, so some still get through.
 
+A page also can't open a new tab to another site unless you clicked a link that you can see. A note says which site it was, and **Open** opens it and lets that page do so from then on, until you clear the history.
+Windows to sign in or pay with well-known services, such as Google and PayPal, still open by themselves.
+
 If a site doesn't work, turn off **View > Block Ads on This Site**. That is remembered for the site.
 
 ## Video tools

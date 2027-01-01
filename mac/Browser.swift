@@ -16,6 +16,11 @@ import WebKit
   var chosen: URL? // The address someone asked for, until its page arrives
   var saved: SavedTab? // From before an update, until the tab is first selected
   var opener: URL? // The page that opened this tab
+  let opened = Date()
+  var isAsked = false // Someone wanted this tab, or has used it
+  var press: NewTabs.Press? // The last click on this page
+  var triedTab: Date? // When the page last opened a tab, or tried to
+  var isFollowing = false // On its way to what was clicked
   var stopped = "" // The ad site that the page tried to go to
   var videos: [String: Video] = [:] // One for each frame that has one
   let download = VideoDownload()
@@ -162,6 +167,7 @@ final class BrowserWindow: NSWindow {
   @discardableResult private func addTab(_ configuration: WKWebViewConfiguration) -> Tab {
     Describer.add(to: configuration.userContentController)
     Media.prepare(configuration)
+    NewTabs.add(to: configuration.userContentController)
     AdBlocker.prepare(configuration.userContentController, for: nil)
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false // Only after a click
     configuration.preferences.isElementFullscreenEnabled = true // For videos
@@ -607,7 +613,7 @@ final class BrowserWindow: NSWindow {
   }
 
   /// A short message over the page. `stays` is for something that is still going on, until one with `ends`.
-  func showNote(_ text: String, stays: Bool = false, ends: Bool = false, undo: (() -> Void)? = nil) { toast.show(text, stays: stays, ends: ends, undo: undo, in: content) }
+  func showNote(_ text: String, stays: Bool = false, ends: Bool = false, button: String = "Undo", undo: (() -> Void)? = nil) { toast.show(text, stays: stays, ends: ends, button: button, undo: undo, in: content) }
 
   func useVideoKey(_ key: String, in tab: Tab) {
     guard tab === active, tab.video != nil else { return }
@@ -708,7 +714,7 @@ final class BrowserWindow: NSWindow {
 
   func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
     if OwnPage.has(action.request.url) { return decisionHandler(mayOpen(action, in: page) ? .allow : .cancel) }
-    if action.targetFrame?.isMainFrame != false, stopAd(action, in: page) { return decisionHandler(.cancel) }
+    if action.targetFrame?.isMainFrame != false, stopAd(action, in: page) || holds(action, in: page) { return decisionHandler(.cancel) }
     if action.targetFrame?.isMainFrame == true {
       tabs.first { $0.page === page }?.request = action.request
       AdBlocker.prepare(page.configuration.userContentController, for: action.request.url)
@@ -793,6 +799,8 @@ final class BrowserWindow: NSWindow {
     tab.typed = ""
     tab.chosen = nil
     tab.stopped = ""
+    tab.press = nil
+    tab.isFollowing = false
     tab.videos = [:]
     remember(tab, loaded: true)
     let site = page.url?.host ?? ""
@@ -830,8 +838,9 @@ final class BrowserWindow: NSWindow {
   // A link that asks for a new window opens in a new tab.
   func webView(_ page: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
     if OwnPage.has(action.request.url) { return nil }
+    guard let from = tabs.first(where: { $0.page === page }), let allowed = allowsTab(for: action, from: from) else { return nil }
     let tab = addTab(configuration)
-    tab.opener = page.url
+    (tab.opener, tab.isAsked) = allowed
     return tab.page
   }
 
