@@ -169,7 +169,7 @@ sealed class Tab {
       if (e.PermissionKind is CoreWebView2PermissionKind.Autoplay or CoreWebView2PermissionKind.MultipleAutomaticDownloads) return;
       (e.State, e.SavesInProfile) = (CoreWebView2PermissionState.Deny, false);
     };
-    core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+    core.ServerCertificateErrorDetected += (_, e) => { e.Action = CoreWebView2ServerCertificateErrorAction.Cancel; if (Address.Parse(e.RequestUri) is { } bad && bad.Host == going?.Host) hasBadCertificate = true; };
     core.ScriptDialogOpening += (_, e) => Dialogs.Show(this, browser, e);
     core.BasicAuthenticationRequested += (_, e) => Dialogs.SignIn(this, browser, e);
     core.ContainsFullScreenElementChanged += (_, _) => browser.FitPageFullScreen(this, core.ContainsFullScreenElement);
@@ -255,7 +255,7 @@ sealed class Tab {
         return;
       }
     }
-    current = e.NavigationId;
+    (current, going, hasBadCertificate) = (e.NavigationId, url, false);
     isVisit = e.NavigationKind == CoreWebView2NavigationKind.NewDocument;
     Error = "";
     IsLoading = true;
@@ -279,14 +279,17 @@ sealed class Tab {
     IconSite = site;
     browser.Update();
   }
-  private bool hasErrorPage;
+  private bool hasErrorPage, hasBadCertificate; // The engine doesn't tell at the end that it stopped for a certificate
+  private Uri? going; // Where the navigation leads by now
 
   private void Completed(CoreWebView2NavigationCompletedEventArgs e) {
     if (current != null && e.NavigationId != current) return; // Another one has started since
     current = null;
     IsLoading = false;
-    if (!e.IsSuccess && (hasErrorPage || Problem(e.WebErrorStatus) != null)) {
-      Error = Problem(e.WebErrorStatus) ?? (e.HttpStatusCode >= 400 ? $"The site answered with an error ({e.HttpStatusCode})." : "The page could not be opened.");
+    if (!e.IsSuccess) Files.Log("A page did not open", e.WebErrorStatus);
+    var problem = Problem(hasBadCertificate ? CoreWebView2WebErrorStatus.CertificateIsInvalid : e.WebErrorStatus);
+    if (!e.IsSuccess && (hasErrorPage || problem != null)) {
+      Error = problem ?? (e.HttpStatusCode >= 400 ? $"The site answered with an error ({e.HttpStatusCode})." : "The page could not be opened.");
       Typed = (Pending ?? Place)?.AbsoluteUri ?? "";
     }
     (Pending, Chosen, hasErrorPage) = (null, null, false);

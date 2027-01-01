@@ -12,8 +12,8 @@ jobs:
     timeout-minutes: 25
     defaults: { run: { shell: pwsh } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with: { dotnet-version: 10.0.x }
       - name: Build the app
         run: ./windows/build.ps1
@@ -38,6 +38,7 @@ jobs:
       - name: Let it test itself
         timeout-minutes: 10
         run: |
+          $env:SIMPLE_BROWSER_PARTS = ''
           $env:SIMPLE_BROWSER_TEST = "$pwd\results"; $env:SIMPLE_BROWSER_DATA = "$pwd\data"; $env:SIMPLE_BROWSER_VIDEOS = "$pwd\videos"
           ffmpeg -v error -f lavfi -i testsrc=size=640x360:rate=25:duration=12 -f lavfi -i sine=duration=12 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart results/video.mp4
           $app = Start-Process 'test-app\Simple Browser.exe' -PassThru
@@ -47,10 +48,22 @@ jobs:
         if: always()
         run: |
           Get-Content results/plain.txt, results/log.txt, results/last-error.txt -ErrorAction SilentlyContinue
-          $text = (Get-Content results/plain.txt, results/log.txt -ErrorAction SilentlyContinue) + (Get-Content results/last-error.txt -ErrorAction SilentlyContinue)
+          Get-Content results/trace.txt -ErrorAction SilentlyContinue | Select-Object -Last 40 | Set-Content results/trace-end.txt
+          $text = (Get-Content results/plain.txt, results/log.txt -ErrorAction SilentlyContinue) + (Get-Content results/last-error.txt, results/trace-end.txt -ErrorAction SilentlyContinue)
           $all = ($text -join "`n").Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
           for ($i = 0; $i -lt $all.Length; $i += 3600) { "::notice title=results $([int]($i / 3600))::" + $all.Substring($i, [Math]::Min(3600, $all.Length - $i)) }
           if ($text -match '^FAIL' -or -not ($text -match '^finished')) { exit 1 }
-      - uses: actions/upload-artifact@v4
+      # A small picture of the whole run, for who can read only the notices
+      - name: Sheet 1
+        if: always()
+        run: |
+          $files = Get-ChildItem results/*.png | Sort-Object Name; $i = 0
+          New-Item -ItemType Directory -Force sheet | Out-Null
+          foreach ($file in $files) { Copy-Item $file ("sheet/{0:000}.png" -f $i++) }
+          ffmpeg -v error -y -i sheet/%03d.png -vf "scale=400:-1,tile=6x8" -frames:v 1 -q:v 12 sheet/all.jpg
+          [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/sheet/all.jpg")) | Set-Content -NoNewline sheet/all.txt
+          $text = Get-Content -Raw sheet/all.txt; "size $($text.Length)"
+          for ($i = 0; $i -lt 10; $i++) { if ($text.Length -gt $i * 60000) { "::notice title=sheet $i::" + $text.Substring($i * 60000, [Math]::Min(60000, $text.Length - $i * 60000)) } }
+      - uses: actions/upload-artifact@v5
         if: always()
         with: { name: results, path: results }

@@ -34,7 +34,10 @@ static partial class Test {
       Thread.Sleep(1500);
       Application.Current.Dispatcher.BeginInvoke(async () => {
         Serve();
+        (B.Left, B.Top, B.Width, B.Height) = (0, 0, Math.Min(1000, SystemParameters.WorkArea.Width), Math.Min(720, SystemParameters.WorkArea.Height));
+        var only = (Environment.GetEnvironmentVariable("SIMPLE_BROWSER_PARTS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
         foreach (var (name, run) in parts) {
+          if (only.Length > 0 && !only.Contains(name)) continue;
           Say("-- " + name);
           try { await run(); } catch (Exception error) { Check(name + " ended early", false, error); }
           foreach (var ask in Application.Current.Windows.OfType<Ask>().ToList()) ask.Close();
@@ -61,7 +64,7 @@ static partial class Test {
     string? text = path switch {
       "/" => Page("Home page", $"""
         <h1>Home page</h1><p><a id=plain href=/second>Second page</a> <p><a id=blank target=_blank href=/second?blank>In a new tab</a>
-        <p><a id=other target=_blank href={Other}/second>Another site</a> <p><button id=pop onclick="open('{Other}/popup')">Opens another site</button>
+        <p><a id=other target=_blank href={Other}/second>Another site</a> <p><button id=pop onclick="window.open('{Other}/popup')">Opens another site</button>
         <p><button id=alert onclick="alert('Hello there')">Alert</button> <button id=confirm onclick="document.title = 'Answer ' + confirm('Sure?')">Confirm</button>
         <p><a id=file href=/file.zip>A file</a> <p><button id=full onclick="document.body.requestFullscreen()">Full screen</button>
         <div class=adsbygoogle id=ad style=height:20px>ad</div><div style=height:3000px></div>
@@ -155,7 +158,6 @@ static partial class Test {
     ("pages", Pages), ("tabs", Tabs), ("own pages", Own), ("ads", Ads), ("questions", Questions), ("files", FilesAndErrors), ("video", Videos), ("window", Windows), ("public sites", Sites_)];
 
   private static async Task Pages() {
-    (B.Left, B.Top, B.Width, B.Height) = (0, 0, Math.Min(1000, SystemParameters.WorkArea.Width), Math.Min(720, SystemParameters.WorkArea.Height));
     await Shot("start");
     B.FocusAddress();
     await Write("localhost:8123/");
@@ -219,8 +221,9 @@ static partial class Test {
       var text = await Js("document.body.innerText"); Check($"{name} shows what it has", text.Contains(word), text); await Shot(name);
     }
     Check("its logos load", await Js("[...document.querySelectorAll('.pick > img')].every((i) => i.naturalWidth > 0)") == "true");
-    await Click(await In("select")); await Shot("engines"); await Keys(0x28); await Keys(Enter);
-    Check("another search engine", await Until(() => SearchEngine.Chosen.Id == "google", 4), SearchEngine.Chosen.Id); Settings.Shared.SearchEngine = "duckduckgo";
+    await Js("window.log = []; for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'change', 'toggle', 'blur']) addEventListener(t, (e) => log.push(t + ':' + (e.target.tagName ?? 'window') + (e.key ?? '')), true)");
+    await Click(await In("select")); Say("list open " + await Js("document.querySelector('select').matches(':open') + ' ' + document.activeElement.tagName + ' ' + document.hasFocus()")); await Shot("engines"); await Keys(0x28); await Keys(Enter);
+    Check("another search engine", await Until(() => SearchEngine.Chosen.Id == "google", 4), SearchEngine.Chosen.Id + await Js("log.join()")); Settings.Shared.SearchEngine = "duckduckgo";
     Theme.Chosen = "light"; await Task.Delay(800); Check("pages follow the theme", await Js("matchMedia('(prefers-color-scheme: light)').matches") == "true"); await Shot("light"); Theme.Chosen = "dark";
     Check("no web page opens them", await Refused()); await CloseOthers();
     static async Task<bool> Refused() { B.NewTab(); await Go(Home + "/"); await Js("location.href = 'simple-browser://settings/'"); await Task.Delay(1000); return T.Own == null; }
@@ -233,9 +236,10 @@ static partial class Test {
     T.Core!.WebResourceResponseReceived += (_, e) => { if (e.Request.Uri.Contains("doubleclick")) { status.Add($"{e.Response.StatusCode}"); if (e.Response.StatusCode == 403) blocked++; } };
     await Js("for (const u of ['https://securepubads.g.doubleclick.net/tag/js/gpt.js']) { const s = document.createElement('script'); s.src = u; s.onload = () => document.title = 'Ad ran'; s.onerror = () => document.title = 'Ad failed'; document.head.append(s); }");
     Check("an ad's script is blocked", await Until(() => T.Title is "Ad ran" or "Ad failed") && T.Title == "Ad failed", T.Title + " " + string.Join(",", status));
-    var hidden = await Js("(() => { const names = ['ad-banner','ad_banner','adsbygoogle','banner-ad','ad-container','ads-wrapper','AdSense','ad-slot','advertisement']; return names.filter((n) => { const d = document.createElement('div'); d.className = n; d.textContent = 'x'; document.body.append(d); return getComputedStyle(d).display === 'none'; }).join(); })()");
-    Say("hides " + hidden); Check("hides what is left of ads", hidden.Length > 2, hidden);
-    B.ToggleAds(); await Until(() => !T.IsLoading); await Task.Delay(500); Check("ads can be let through", !B.BlocksAds && await Js("(() => { const d = document.createElement('div'); d.className = 'ad-banner adsbygoogle banner-ad'; d.textContent = 'x'; document.body.append(d); return getComputedStyle(d).display; })()") == "\"block\""); B.ToggleAds(); await Until(() => !T.IsLoading);
+    await Go("https://example.com/"); // The list leaves localhost alone
+    var hidden = await Js("(() => { const names = ['ad_banner','AdSense','ad-slot','fine']; return names.filter((n) => { const d = document.createElement('div'); d.className = n; d.textContent = 'x'; document.body.append(d); return getComputedStyle(d).display === 'none'; }).join(); })()");
+ Check("hides what is left of ads", hidden == "\"ad_banner,AdSense,ad-slot\"", hidden);
+    B.ToggleAds(); await Until(() => !T.IsLoading); await Task.Delay(500); Check("ads can be let through", !B.BlocksAds && await Js("(() => { const d = document.createElement('div'); d.className = 'AdSense ad-slot'; d.textContent = 'x'; document.body.append(d); return getComputedStyle(d).display; })()") == "\"block\""); B.ToggleAds(); await Until(() => !T.IsLoading);
   }
 
   private static async Task Questions() {
@@ -276,7 +280,8 @@ static partial class Test {
     tab.Download.Save(info.Choices[0]); await Until(() => tab.Download.Now.Step is VideoDownload.Step.Saved or VideoDownload.Step.Failed, 60); await Shot("saved-video");
     Check("saves it", tab.Download.Now.Step == VideoDownload.Step.Saved && File.Exists(tab.Download.Now.File), tab.Download.Now);
     B.PlaySaved(tab.Download.Now.File); await Until(() => T.Own == "collections" && T.IsPlayerOpen, 10); await Task.Delay(2500);
-    var at = await Js("document.querySelector('video')?.currentTime"); Check("plays the saved one", double.TryParse(at, out var time) && time > 0.5, at + " " + await Js("document.querySelector('video')?.error?.message")); await Shot("player");
+    Say("player " + await Js("(() => { const v = document.querySelector('.player video'); return v && [v.src, v.readyState, v.networkState, v.paused, v.seeking, v.duration, v.error?.message, document.hasFocus(), document.activeElement.className, document.querySelector('.player .message')?.textContent].join(' | '); })()"));
+    var at = await Js("document.querySelector('.player video')?.currentTime"); Check("plays the saved one", double.TryParse(at, out var time) && time > 0.5, at + " " + await Js("document.querySelector('.player video')?.error?.message")); await Shot("player");
     await Keys(Escape); await Task.Delay(1000); Check("player closes", !T.IsPlayerOpen); await Shot("collections-video");
   }
 
@@ -290,8 +295,8 @@ static partial class Test {
   }
 
   private static async Task Sites_() {
-    foreach (var (name, url) in new[] { ("example", "https://example.com/"), ("wikipedia", "https://en.wikipedia.org/wiki/Tide"), ("github", "https://github.com/microsoft/WebView2Feedback"), ("youtube", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"), ("search", Address.Typed("how do tides work")!.AbsoluteUri) }) {
-      await Go(url, 30); await Task.Delay(3000);
+    foreach (var (name, url) in new[] { ("example", "https://example.com/"), ("wikipedia", "https://en.wikipedia.org/wiki/Tide"), ("github", "https://github.com/MicrosoftEdge/WebView2Feedback"), ("youtube", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"), ("search", Address.Typed("how do tides work")!.AbsoluteUri) }) {
+      await Go(url, 30); await Until(() => name != "youtube" || T.Video != null, 15); await Task.Delay(2000);
       Check(name, T.Error == "" && T.Title != "", T.Error); Say($"{name}: {T.Title} | {T.Place?.Host} | video {T.Video != null}"); await Shot(name);
     }
   }
