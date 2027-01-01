@@ -93,13 +93,13 @@ A collection has the links you saved from one site, with the videos you download
 
 - **Save a page:** click the bookmark at the right of the address, or press Cmd+D. The bookmark is filled when the page is saved. A video that you download is saved with its page.
 - **Go to a site's collection:** the button with the stack shows on every site that has one.
-- **Folders:** **New Folder** makes one. Drag a site onto it, or use **Move to Folder** in the site's menu. **Add Site** in a folder's menu adds a site before you save anything from it. Folders only sort the list: no file is moved.
+- **Folders:** The button at the top of the list makes one. Drag a site onto it, or use **Move to Folder** in the site's menu. **Add Site** in a folder's menu adds a site before you save anything from it. Folders only sort the list: no file is moved.
 - **Cards:** click one to play its video, or to open the page in a new tab if there is no video. **Open Page**, or Cmd+click, always opens the page. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.
 
 **Replace Quality** saves the new file first. Only then does the old one go to the Trash. Deleting also moves files to the Trash, and you can undo it for a few seconds.
 
 Videos are saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. Other downloads go to Downloads. You can also remove the files in Finder: the link stays.
-The links and folders are kept on your Mac, in `~/Library/Application Support/Simple Browser/collections.json`, with small pictures in a folder beside it. When you save a page, the browser gets its picture once, without your cookies. **Clear History** keeps your collections.
+The links and folders are kept on your Mac, in `~/Library/Application Support/Simple Browser/collections.json`, with small pictures in a folder beside it. When you save a page, the browser gets its picture once, without your cookies. If a video's page has none of its own, the card shows a frame of the video. **Clear History** keeps your collections.
 
 Each video goes on from where you stopped it. The blue line on its picture shows how far that is. **Clear History** forgets that place. Back or Esc returns to the cards.
 

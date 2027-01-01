@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import CoreImage
+import CryptoKit
 import WebKit
 
 /// A page that was saved. When its video was downloaded, it has a file too.
@@ -13,7 +14,10 @@ struct SavedLink: Codable, Equatable {
   var hasVideo = false
   var seconds: Double? // How long the video is
   var file: String? // Its name in the folder of the site
-  var picture: String?
+  var picture: String? // The page's
+  var marks: [String]? // What tells that picture from others, once it was looked for
+  var isGeneric: Bool? // The picture is not only for this page
+  var frame: String? // Of the video itself
 }
 
 /// Sites that belong together. It is only a grouping: the files stay where they are.
@@ -125,7 +129,7 @@ struct CollectionItem: Equatable, Sendable {
 
   func addFolder(_ name: String = "New Folder") -> String {
     let new = SiteFolder(name: name)
-    change { $0.folders.append(new) }
+    change { $0.folders.insert(new, at: 0) }
     return new.id
   }
 
@@ -309,7 +313,10 @@ struct CollectionItem: Equatable, Sendable {
     let new = VideoLibrary.video(at: file)
     if let url = old?.link?.address ?? page, id != nil || new?.isSound != true || item(for: url)?.video == nil { // Only the sound doesn't take the video's place
       let link = save(url, title: old?.title ?? title, hasVideo: true, file: file.lastPathComponent)
-      if link.picture == nil { Task { await findPicture(for: link, images: []) } }
+      Task {
+        if Collections.youTubeID(link.address) != nil, link.marks == nil { await findPicture(for: link, images: []) }
+        if let new, let image = await VideoLibrary.look(at: new).picture { keepFrame(image, for: link) } // So it is still there when only the link is left
+      }
     }
     if let video = old?.video, video.file != file {
       if let new { VideoPlaces.move(from: video, to: new) }
@@ -330,85 +337,180 @@ struct CollectionItem: Equatable, Sendable {
   }()
 
   /// What the page says about its video or itself. Some sites change the page without changing this, so then it doesn't count.
-  static func describe(_ page: WKWebView) async -> (images: [URL], seconds: Double?) {
+  private struct About {
+    var images: [URL] = [], icons: [String] = []
+    var seconds: Double?
+    var frame: CGImage?
+  }
+
+  private static func describe(_ page: WKWebView) async -> About {
     let find = """
       (() => {
         const read = (name) => document.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.content || ''
-        const videos = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)
+        const video = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]
         const own = read('og:url'), full = (link) => { try { return new URL(link, location.href).href } catch { return '' } }
         const isFresh = !own || new URL(full(own) || location.href).pathname === location.pathname
-        const images = [isFresh ? read('og:image') || read('twitter:image') : '', videos[0]?.poster || ''].filter(Boolean).map(full)
-        return { images, seconds: Number.isFinite(videos[0]?.duration) ? videos[0].duration : 0 }
+        const images = [isFresh ? read('og:image') || read('twitter:image') : '', video?.poster || ''].filter(Boolean).map(full)
+        const icons = [...document.querySelectorAll('link[rel~="icon" i], link[rel^="apple-touch-icon" i]')].map((link) => link.href)
+        let frame = '', area = []
+        if (video?.readyState >= 2 && video.videoWidth) {
+          try { // The picture itself. Not allowed when the video is from another site
+            const canvas = document.createElement('canvas'), scale = Math.min(1, 800 / video.videoWidth)
+            canvas.width = video.videoWidth * scale; canvas.height = video.videoHeight * scale
+            const context = canvas.getContext('2d')
+            context.drawImage(video, 0, 0, canvas.width, canvas.height)
+            if (context.getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 < 3 && value > 24)) frame = canvas.toDataURL('image/jpeg', 0.85)
+          } catch {}
+          if (!frame) {
+            const box = video.getBoundingClientRect(), { left, top, width, height, right, bottom } = box
+            const isInside = (one) => one === video || one && (({ left: l, top: t, right: r, bottom: b }) => l >= left - 2 && t >= top - 2 && r <= right + 2 && b <= bottom + 2)(one.getBoundingClientRect())
+            const points = [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]] // Nothing of the page may lie over it
+            if (width >= 200 && left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight && points.every(([x, y]) => isInside(document.elementFromPoint(left + x * width, top + y * height)))) area = [left, top, width, height]
+          }
+        }
+        return { images, icons, frame, area, seconds: Number.isFinite(video?.duration) ? video.duration : 0 }
       })()
       """
-    let answer = try? await page.evaluateJavaScript(find, contentWorld: Describer.world) as? [String: Any]
-    let seconds = answer?["seconds"] as? Double ?? 0
-    return ((answer?["images"] as? [String] ?? []).compactMap(URL.init), seconds > 0 ? seconds : nil)
-  }
-
-  /// What the page says about a link that was just saved from it.
-  func complete(_ link: SavedLink, from page: WKWebView) async {
-    let about = await Collections.describe(page)
-    if link.hasVideo, let seconds = about.seconds {
-      change { kept in if let index = kept.links.firstIndex(where: { $0.id == link.id }) { kept.links[index].seconds = seconds } }
+    guard let answer = try? await page.evaluateJavaScript(find, contentWorld: Describer.world) as? [String: Any] else { return About() }
+    var about = About(images: (answer["images"] as? [String] ?? []).compactMap(URL.init), icons: answer["icons"] as? [String] ?? [])
+    if let seconds = answer["seconds"] as? Double, seconds > 0 { about.seconds = seconds }
+    if let text = answer["frame"] as? String, let comma = text.firstIndex(of: ","), let data = Data(base64Encoded: String(text[text.index(after: comma)...])) {
+      about.frame = NSBitmapImageRep(data: data)?.cgImage
+    } else if let area = answer["area"] as? [Double], area.count == 4 {
+      let shot = WKSnapshotConfiguration(), zoom = page.pageZoom * page.magnification
+      shot.rect = CGRect(x: area[0] * zoom, y: area[1] * zoom, width: area[2] * zoom, height: area[3] * zoom)
+      shot.snapshotWidth = 800
+      about.frame = try? await page.takeSnapshot(configuration: shot).cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
-    await findPicture(for: link, images: about.images)
+    if let frame = about.frame, isBlack(frame) { about.frame = nil } // Protected, or not started
+    return about
   }
 
-  /// Asked for once, when a link is saved.
-  func findPicture(for link: SavedLink, images: [URL]) async {
-    var images = images
+  nonisolated static func isBlack(_ image: CGImage) -> Bool {
+    guard let context = CGContext(data: nil, width: 16, height: 9, bitsPerComponent: 8, bytesPerRow: 16, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue), let data = context.data else { return false }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 9))
+    return !UnsafeRawBufferPointer(start: data, count: 16 * 9).contains { $0 > 24 }
+  }
+
+  private var asked: Set<String> = [] // Once for each link while the app runs
+
+  /// What the page says about a link that was just saved from it, or that has no picture of the page yet.
+  func complete(_ link: SavedLink, from page: WKWebView) async {
+    guard asked.insert(link.id).inserted else { return }
+    let about = await Collections.describe(page)
+    guard page.url.flatMap(item)?.link?.id == link.id else { asked.remove(link.id); return } // It went to another page meanwhile
+    if link.hasVideo {
+      if let seconds = about.seconds { change(link) { $0.seconds = seconds } }
+      if let frame = about.frame, self.link(link.id)?.link?.frame == nil { keepFrame(frame, for: link) }
+    }
+    await findPicture(for: link, images: about.images, icons: about.icons)
+  }
+
+  private func change(_ link: SavedLink, _ edit: (inout SavedLink) -> Void) {
+    guard self.link(link.id) != nil else { return }
+    change { kept in if let index = kept.links.firstIndex(where: { $0.id == link.id }) { edit(&kept.links[index]) } }
+  }
+
+  private static func mark(_ data: Data) -> String { SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined() }
+
+  /// Whether another link of the site has the same picture. Then it says nothing about either, and both change.
+  private func isShared(_ mark: String, _ link: SavedLink) -> Bool {
+    let others = kept.links.filter { $0.id != link.id && $0.site == link.site && $0.marks?.contains(mark) == true }
+    if others.contains(where: { $0.isGeneric != true }) {
+      let ids = Set(others.map(\.id))
+      change { kept in for index in kept.links.indices where ids.contains(kept.links[index].id) { kept.links[index].isGeneric = true } }
+    }
+    return !others.isEmpty
+  }
+
+  /// Asked for once. The first picture that is only about this page is the best. Any other is kept for when there is no frame.
+  func findPicture(for link: SavedLink, images: [URL], icons: [String] = []) async {
+    var images = images, spare: (Data, [String])?, hasFailed = false
+    let isYouTube = Collections.youTubeID(link.address) != nil
     if let id = Collections.youTubeID(link.address) { images = ["hq720", "hqdefault"].compactMap { URL(string: "https://i.ytimg.com/vi/\(id)/\($0).jpg") } }
     for url in images where VideoDownload.isWeb(url) {
-      guard let (data, response) = try? await Collections.session.data(for: URLRequest(url: url, timeoutInterval: 15)), data.count < 10_000_000,
-            (response as? HTTPURLResponse)?.statusCode == 200, let small = Collections.small(data) else { continue }
-      return keep(small, for: link)
+      let address = Collections.mark(Data(url.absoluteString.utf8))
+      var isGeneric = ["ico", "svg"].contains(url.pathExtension.lowercased()) || icons.contains(url.absoluteString)
+      if isGeneric, link.hasVideo { continue }
+      if !isYouTube, isShared(address, link) { isGeneric = true }
+      guard let (data, response) = try? await Collections.session.data(for: URLRequest(url: url, timeoutInterval: 15)) else { hasFailed = true; continue }
+      guard data.count < 10_000_000, (response as? HTTPURLResponse)?.statusCode == 200, let (small, side) = Collections.small(data) else { continue }
+      let marks = [address, Collections.mark(data)]
+      if side < 200 || !isYouTube && isShared(marks[1], link) { isGeneric = true }
+      if !isGeneric { return keep(small, marks, isGeneric: false, for: link) }
+      if spare == nil { spare = (small, marks) }
     }
-    // Or else from the downloaded video, so it is still there when only the link is left.
-    if let video = self.link(link.id)?.video, let image = await VideoLibrary.look(at: video).picture, let small = Collections.jpeg(image) { keep(small, for: link) }
+    if let spare { keep(spare.0, spare.1, isGeneric: true, for: link) } else if !hasFailed, !images.isEmpty || !isYouTube { change(link) { $0.marks = [] } }
   }
 
-  private func keep(_ picture: Data, for link: SavedLink) {
-    guard let folder, self.link(link.id) != nil else { return }
-    let name = link.id + ".jpg"
+  private func keep(_ picture: Data, _ marks: [String], isGeneric: Bool, for link: SavedLink) {
+    guard let name = write(picture, link.id + ".jpg", for: link) else { return }
+    change(link) { ($0.picture, $0.marks, $0.isGeneric) = (name, marks, isGeneric ? true : nil) }
+  }
+
+  private func keepFrame(_ image: CGImage, for link: SavedLink) {
+    guard !Collections.isBlack(image), let data = Collections.jpeg(image), let name = write(data, link.id + "-frame.jpg", for: link) else { return }
+    change(link) { $0.frame = name }
+  }
+
+  private func write(_ picture: Data, _ name: String, for link: SavedLink) -> String? {
+    guard let folder, self.link(link.id) != nil else { return nil }
     PrivateFile.write(picture, to: folder.appendingPathComponent("pictures").appendingPathComponent(name))
-    change { kept in if let index = kept.links.firstIndex(where: { $0.id == link.id }) { kept.links[index].picture = name } }
+    pictures[name] = nil
+    return name
   }
 
   /// Drawn anew, so nothing of the site's own file is kept.
-  private static func small(_ data: Data) -> Data? {
+  private static func small(_ data: Data) -> (Data, side: Int)? {
     let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options), image.width > 16 else { return nil }
-    return jpeg(image)
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options), image.width > 16, let small = jpeg(image) else { return nil }
+    return (small, max(image.width, image.height)) // Never larger than the site's own
   }
   private static func jpeg(_ image: CGImage) -> Data? { NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.8]) }
 
   /// Those of links that were deleted.
   private func dropPictures() {
     guard let place = folder?.appendingPathComponent("pictures"), let names = try? FileManager.default.contentsOfDirectory(atPath: place.path) else { return }
-    let used = Set(kept.links.compactMap(\.picture))
+    let used = Set(kept.links.flatMap { [$0.picture, $0.frame].compactMap { $0 } })
     for name in names where !used.contains(name) { try? FileManager.default.removeItem(at: place.appendingPathComponent(name)) }
   }
 
   private var pictures: [String: NSImage] = [:]
-  private func pictureKey(_ item: CollectionItem) -> String { item.video.map { "\($0.file.path) \($0.size)" } ?? item.link?.picture ?? "" }
-  func knownPicture(of item: CollectionItem) -> NSImage? { pictures[pictureKey(item)] }
-
-  /// Made to fill a card: from the video itself, or else the page's.
-  func picture(of item: CollectionItem) async -> NSImage? {
-    let key = pictureKey(item)
-    if let known = pictures[key] { return known }
-    var image: CGImage?
-    if let video = item.video, !video.isSound { image = await VideoLibrary.look(at: video).picture }
-    if image == nil, let name = item.link?.picture, let folder, let data = try? Data(contentsOf: folder.appendingPathComponent("pictures").appendingPathComponent(name)) {
-      image = NSBitmapImageRep(data: data)?.cgImage
+  private enum Source {
+    case file(String), video(SavedVideo)
+    var key: String {
+      switch self {
+      case .file(let name): name
+      case .video(let video): "\(video.file.path) \(video.size)"
+      }
     }
-    guard let image, !key.isEmpty else { return nil }
-    guard let card = await Task.detached(operation: { Collections.fill(image) }).value else { return nil }
-    if pictures.count > 300 { pictures = [:] }
-    let made = NSImage(cgImage: card, size: NSSize(width: 480, height: 270))
-    pictures[key] = made
-    return made
+  }
+
+  /// The page's own picture, then a frame of the video, then whatever there is.
+  private func sources(of item: CollectionItem) -> [Source] {
+    let link = item.link, page = link?.picture.map(Source.file), isGood = link?.marks?.isEmpty == false && link?.isGeneric != true
+    let video = item.video.flatMap { $0.isSound ? nil : Source.video($0) }
+    return [isGood ? page : nil, video, link?.frame.map(Source.file), page].compactMap { $0 }
+  }
+  func knownPicture(of item: CollectionItem) -> NSImage? { sources(of: item).first.flatMap { pictures[$0.key] } }
+
+  /// Made to fill a card.
+  func picture(of item: CollectionItem) async -> NSImage? {
+    for source in sources(of: item) {
+      if let known = pictures[source.key] { return known }
+      var image: CGImage?
+      switch source {
+      case .video(let video): image = await VideoLibrary.look(at: video).picture
+      case .file(let name):
+        if let folder, let data = try? Data(contentsOf: folder.appendingPathComponent("pictures").appendingPathComponent(name)) { image = NSBitmapImageRep(data: data)?.cgImage }
+      }
+      guard let image, let card = await Task.detached(operation: { Collections.fill(image) }).value else { continue }
+      if pictures.count > 300 { pictures = [:] }
+      let made = NSImage(cgImage: card, size: NSSize(width: 480, height: 270))
+      pictures[source.key] = made
+      return made
+    }
+    return nil
   }
 
   /// 16:9. A tall picture is whole, over a dark and blurred one of itself.

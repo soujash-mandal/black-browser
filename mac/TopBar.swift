@@ -288,6 +288,21 @@ final class ZoomRow: BarView {
   }
 }
 
+/// What lights up is smaller than what can be clicked, so it stays clear of the next tab.
+private final class CloseButton: IconButton {
+  static let side: CGFloat = 20, around: CGFloat = 5
+  private let light = CALayer()
+
+  override func layout() {
+    super.layout()
+    light.frame = bounds.insetBy(dx: CloseButton.around, dy: CloseButton.around)
+  }
+  override func paint() {
+    if light.superlayer == nil { light.cornerRadius = 6; layer?.insertSublayer(light, at: 0) }
+    light.backgroundColor = hovered || pressed ? (pressed ? Style.buttonPressed : Style.buttonHover).cgColor : nil
+  }
+}
+
 final class TabView: BarView {
   let title = NSTextField(labelWithString: "New Tab")
   let icon = NSImageView()
@@ -295,7 +310,7 @@ final class TabView: BarView {
   let line = BarView(Style.border) // Between two tabs that are not selected
   var onSelect: () -> Void = {}
   var onClose: () -> Void = {}
-  private var close: IconButton!
+  private var close: CloseButton!
   private var selected = false
 
   init() {
@@ -303,7 +318,7 @@ final class TabView: BarView {
     clipsToBounds = true
     title.font = .systemFont(ofSize: 12)
     title.lineBreakMode = .byTruncatingTail
-    close = IconButton("xmark", "Close Tab", self, #selector(closeClicked), size: 9)
+    close = CloseButton("xmark", "Close Tab", self, #selector(closeClicked), size: 9)
     sound.image = NSImage(systemSymbolName: "speaker.wave.2.fill", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
     sound.contentTintColor = Style.text
     sound.isHidden = true
@@ -332,7 +347,8 @@ final class TabView: BarView {
   override func layout() {
     super.layout()
     let middle = Style.stripHeight / 2 - frame.minY // In line with the window buttons
-    close.frame = NSRect(x: bounds.width - Style.control, y: middle - Style.control / 2, width: Style.control, height: Style.control)
+    let reach = CloseButton.side + 2 * CloseButton.around
+    close.frame = NSRect(x: bounds.width - 6 - CloseButton.side - CloseButton.around, y: middle - reach / 2, width: reach, height: reach)
     let height = title.intrinsicContentSize.height
     icon.frame = NSRect(x: Style.gap, y: middle - 8, width: 16, height: 16)
     let left = icon.frame.maxX + Style.gap

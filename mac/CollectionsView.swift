@@ -27,11 +27,14 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private let flow = NSCollectionViewFlowLayout()
   private let grid = CardGrid()
   private let empty = NSTextField(wrappingLabelWithString: "")
-  private var newFolder: PanelRow!
+  private let heading = NSTextField(labelWithString: "Collections")
+  private var newFolder: PanelButton!
+  private let hint = NSButton(title: "", target: nil, action: nil) // While there are no folders
   private(set) var rows: [Row] = []
   private(set) var sections: [Section] = []
   private(set) var chosen: String? // A site, or the id of a folder
   private var renaming: String?
+  private var undoNew: (() -> Void)? // While a new folder gets its first name
   private(set) var player: VideoPlayerPage?
 
   init(_ browser: Browser?) {
@@ -71,11 +74,21 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     }
     empty.textColor = Style.dim
     empty.alignment = .center
-    newFolder = PanelRow("New Folder", symbol: "plus") { [weak self] in self?.addFolder() }
-    [sideScroll, newFolder, line, scroll, empty].forEach(addSubview)
-    side.nextKeyView = newFolder
-    newFolder.nextKeyView = grid
-    grid.nextKeyView = side
+    heading.font = .systemFont(ofSize: 13, weight: .semibold)
+    heading.textColor = Style.dim
+    newFolder = PanelButton("folder.badge.plus", "New Folder", size: 14) { [weak self] in self?.addFolder() }
+    newFolder.contentTintColor = Style.dim
+    hint.isBordered = false
+    hint.cell?.wraps = true
+    hint.alignment = .left
+    hint.attributedTitle = NSAttributedString(string: "Make a folder to group your sites", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Style.dim])
+    hint.target = self
+    hint.action = #selector(hintClicked)
+    (sideParts + [line, scroll, empty]).forEach(addSubview)
+    newFolder.nextKeyView = hint
+    hint.nextKeyView = side
+    side.nextKeyView = grid
+    grid.nextKeyView = newFolder
     chosen = store.last
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(show), name: Collections.changed, object: nil)
@@ -85,15 +98,26 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   }
   required init?(coder: NSCoder) { fatalError() }
 
+  private var sideParts: [NSView] { [heading, newFolder, hint, sideScroll] }
+  @objc private func hintClicked() { addFolder() }
+
   override var mouseDownCanMoveWindow: Bool { false }
   override func mouseDown(with event: NSEvent) {} // Nothing gets through to the page below
 
   override func layout() {
     super.layout()
-    let width = min(CollectionsView.sideWidth, (bounds.width * 0.38).rounded()), bottom = bounds.height - Style.control - Style.gap
-    sideScroll.frame = NSRect(x: Style.gap, y: 2 * Style.gap, width: max(0, width - 2 * Style.gap), height: max(0, bottom - 3 * Style.gap))
+    let width = min(CollectionsView.sideWidth, (bounds.width * 0.38).rounded())
+    let wide = max(0, width - 2 * Style.gap), high = heading.intrinsicContentSize.height
+    newFolder.frame.origin = NSPoint(x: width - Style.gap - 2 - Style.control, y: Style.gap) // As the dots of a row
+    heading.frame = NSRect(x: 2 * Style.gap - 2, y: newFolder.frame.midY - high / 2, width: max(0, newFolder.frame.minX - 2 * Style.gap), height: high)
+    var top = newFolder.frame.maxY + Style.gap / 2
+    if !hint.isHidden {
+      let room = NSRect(x: 2 * Style.gap, y: top, width: max(0, wide - 2 * Style.gap), height: 60)
+      hint.frame = NSRect(origin: room.origin, size: NSSize(width: room.width, height: ceil(hint.cell?.cellSize(forBounds: room).height ?? 16)))
+      top = hint.frame.maxY + Style.gap
+    }
+    sideScroll.frame = NSRect(x: Style.gap, y: top, width: wide, height: max(0, bounds.height - top - Style.gap))
     side.tableColumns[0].width = sideScroll.frame.width
-    newFolder.frame = NSRect(x: Style.gap, y: bottom, width: sideScroll.frame.width, height: Style.control)
     line.frame = NSRect(x: width, y: 0, width: 1, height: bounds.height)
     scroll.frame = NSRect(x: width + 1, y: 0, width: max(0, bounds.width - width - 1), height: bounds.height)
     let room = scroll.frame.width - 6 * Style.gap, space = flow.minimumInteritemSpacing
@@ -127,6 +151,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
       rows = new
       side.reloadData()
     }
+    hint.isHidden = player != nil || !store.folders.isEmpty
     selectRow()
     showCards()
   }
@@ -188,7 +213,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     page.frame = bounds
     addSubview(page)
     player = page
-    for view in [scroll, sideScroll, newFolder] as [NSView] { view.isHidden = true } // So the keyboard can't get to what is behind the player
+    for view in [scroll] + sideParts { view.isHidden = true } // So the keyboard can't get to what is behind the player
     window?.makeFirstResponder(page.target)
     page.start()
     browser?.update()
@@ -200,7 +225,8 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     player.removeFromSuperview()
     self.player = nil
     for card in cards { card.showPlace() }
-    for view in [scroll, sideScroll, newFolder] as [NSView] { view.isHidden = false }
+    for view in [scroll] + sideParts { view.isHidden = false }
+    hint.isHidden = !store.folders.isEmpty
     if !isHidden { window?.makeFirstResponder(grid) } // Not from a tab at the back
     browser?.update()
   }
@@ -257,9 +283,14 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   // MARK: Folders and sites
 
   func addFolder(for site: String? = nil) {
+    let before = site.flatMap(store.folder)?.id
     let id = store.addFolder()
     if let site { store.move(site, to: id) }
     rename(id)
+    undoNew = { [weak self] in
+      if let site { self?.store.move(site, to: before) }
+      self?.store.deleteFolder(id)
+    }
   }
 
   /// Its name can be typed at once.
@@ -268,9 +299,13 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     side.scrollRowToVisible(row)
     guard let cell = side.view(atColumn: 0, row: row, makeIfNecessary: true) as? SideCell else { return }
     renaming = id
+    cell.isRenaming = true
     cell.name.isEditable = true
     cell.name.delegate = self
     window?.makeFirstResponder(cell.name)
+    let editor = cell.name.currentEditor() as? NSTextView // Its own background would lie over the field
+    editor?.drawsBackground = false
+    (editor?.superview as? NSClipView)?.drawsBackground = false
   }
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -285,7 +320,8 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private func endRenaming(_ name: String?) {
     guard let id = renaming else { return }
     renaming = nil
-    if let name { store.rename(id, to: name) }
+    if let name { store.rename(id, to: name) } else { undoNew?() }
+    undoNew = nil
     rows = [] // Also takes away the field
     show()
     if window?.firstResponder === window { window?.makeFirstResponder(side) }
@@ -519,11 +555,12 @@ private final class SideCell: BarView {
   private let icon = NSImageView()
   let name: NSTextField
   private let count = NSTextField(labelWithString: "")
-  var isHovered = false {
-    didSet {
-      dots.isHidden = !isHovered
-      count.isHidden = isHovered
-    }
+  private let field = BarView(Style.page) // Behind the name while it is typed
+  var isHovered = false { didSet { showEnd() } }
+  var isRenaming = false { didSet { field.isHidden = !isRenaming; showEnd() } }
+  private func showEnd() {
+    dots.isHidden = !isHovered || isRenaming
+    count.isHidden = isHovered || isRenaming
   }
 
   init(_ row: CollectionsView.Row, menu: @escaping () -> NSMenu, onFold: @escaping () -> Void) {
@@ -550,7 +587,11 @@ private final class SideCell: BarView {
     count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     count.textColor = Style.dim
     toolTip = name.stringValue
-    ([icon, name, count, dots] + [fold].compactMap { $0 }).forEach(addSubview)
+    field.border = Style.border
+    field.layer?.borderWidth = 1
+    field.layer?.cornerRadius = 6
+    field.isHidden = true
+    ([field, icon, name, count, dots] + [fold].compactMap { $0 }).forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -571,6 +612,7 @@ private final class SideCell: BarView {
     count.frame = NSRect(x: bounds.width - Style.gap - width, y: (bounds.height - size.height) / 2, width: width, height: size.height)
     let height = name.intrinsicContentSize.height, left = icon.frame.maxX + Style.gap
     name.frame = NSRect(x: left, y: (bounds.height - height) / 2, width: max(0, dots.frame.minX - left), height: height)
+    field.frame = NSRect(x: left - 4, y: 4, width: max(0, bounds.width - 6 - left + 4), height: bounds.height - 8)
   }
 }
 

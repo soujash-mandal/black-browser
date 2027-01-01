@@ -382,6 +382,13 @@ final class BrowserWindow: NSWindow {
   /// The page's video, if it is on this Mac already.
   private var downloaded: CollectionItem? { webPage.flatMap { Collections.shared.downloaded($0, title: VideoInfo.clean(active.page.title ?? "")) } }
 
+  /// For a saved video whose page's picture isn't known yet. Only while that page is open anyway.
+  func findPicture(for tab: Tab) {
+    guard tab.own == nil, tab.error.isEmpty, !tab.page.isLoading, let url = tab.page.url, VideoDownload.isWeb(url), let link = Collections.shared.item(for: url)?.link, link.hasVideo, link.marks == nil else { return }
+    let page = tab.page
+    Task { await Collections.shared.complete(link, from: page) }
+  }
+
   /// Saves at once. For a page that is saved already, it opens a menu.
   @objc func savePage(_ sender: Any?) {
     guard let url = webPage else { return }
@@ -416,7 +423,7 @@ final class BrowserWindow: NSWindow {
   }
 
   @objc private func collectionsChanged() {
-    for tab in tabs { tab.download.forgetLostFile() }
+    for tab in tabs { tab.download.forgetLostFile(); findPicture(for: tab) }
     showVideoTools()
   }
 
@@ -788,6 +795,10 @@ final class BrowserWindow: NSWindow {
 
   func webView(_ page: WKWebView, didFinish navigation: WKNavigation!) {
     guard let tab = tabs.first(where: { $0.page === page }) else { return }
+    Task {
+      try? await Task.sleep(for: .seconds(1)) // The video comes a little later than the page
+      findPicture(for: tab)
+    }
     Task {
       let site = tab.iconSite
       let icon = await SiteIcon.load(for: page)

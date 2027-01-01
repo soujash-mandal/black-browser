@@ -109,8 +109,11 @@ struct SavedVideo: Equatable, Sendable {
       let maker = AVAssetImageGenerator(asset: asset)
       maker.appliesPreferredTrackTransform = true
       maker.maximumSize = CGSize(width: 800, height: 800)
-      let time = look.seconds.isFinite ? min(30, look.seconds / 5) : 0 // The very start is often black
-      look.picture = try? await maker.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+      let length = look.seconds.isFinite ? look.seconds : 0
+      for time in [min(30, length / 5), length * 0.4, length * 0.7] { // The very start is often black
+        look.picture = try? await maker.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+        if let picture = look.picture, !Collections.isBlack(picture) { break }
+      }
     }
     if looks.count > 300 { looks = [:] }
     looks[key] = look
