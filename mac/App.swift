@@ -62,7 +62,7 @@ import AppKit
   /// Opens a page in a new tab, or in the current one if that is still empty.
   private func open(_ url: URL) {
     guard let browser = NSApp.orderedWindows.lazy.compactMap({ window in self.browsers.first { $0.window === window } }).first ?? browsers.last else { return }
-    if browser.active.page.url != nil { browser.newTab(nil) }
+    if !browser.active.isEmpty { browser.newTab(nil) }
     browser.open(url)
     browser.window.makeKeyAndOrderFront(nil)
   }
@@ -144,6 +144,7 @@ import AppKit
       history,
       item("Collections", #selector(Browser.openCollections(_:)), "j"),
       item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
+      item("Bookmark This Page", #selector(Browser.toggleBookmark(_:)), "d", [.command, .shift]),
       item("Downloads", #selector(showDownloads(_:)), ""),
       item("Clear History…", #selector(clearHistory(_:)), ""),
       .separator(),
@@ -200,6 +201,7 @@ import AppKit
         item("New Tab", #selector(Browser.newTab(_:)), "t"),
         item("Open Address", #selector(Browser.focusAddress(_:)), "l"),
         item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
+        item("Bookmark This Page", #selector(Browser.toggleBookmark(_:)), "d", [.command, .shift]),
         item("Close Tab", #selector(Browser.closeTab(_:)), "w"),
       ]),
       ("Edit", [
@@ -230,6 +232,7 @@ import AppKit
       ("History", [
         item("Back", #selector(Browser.goBack(_:)), "["),
         item("Forward", #selector(Browser.goForward(_:)), "]"),
+        item("Home", #selector(Browser.goHome(_:)), "h", [.command, .shift]),
         item("Show All History", #selector(Browser.openHistory(_:)), "y"),
         .separator(),
         .separator(),

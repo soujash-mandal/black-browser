@@ -6,17 +6,19 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private static let cell = NSUserInterfaceItemIdentifier("card"), header = NSUserInterfaceItemIdentifier("header")
   private static let dragged = NSPasteboard.PasteboardType("local.simple-browser.site")
 
-  /// A folder, or a site.
+  /// A folder, a site in it, a site with all that was saved from it, or the line above those.
   struct Row: Equatable {
-    var folder: SiteFolder?
+    var folder: PageFolder?
     var site = ""
-    var isInside = false
+    var inside: String? // The id of its folder
     var count = 0
-    var id: String { folder?.id ?? site }
+    var id: String { folder?.id ?? (inside.map { $0 + "/" } ?? "") + site }
+    var isHeading: Bool { folder == nil && site.isEmpty }
   }
   struct Section: Equatable {
     let site: String
     let items: [CollectionItem]
+    let folders: [String] // The others that each item is in, as its card shows them
   }
 
   private weak var browser: Browser?
@@ -32,7 +34,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private let hint = NSButton(title: "", target: nil, action: nil) // While there are no folders
   private(set) var rows: [Row] = []
   private(set) var sections: [Section] = []
-  private(set) var chosen: String? // A site, or the id of a folder
+  private(set) var chosen: String? // The id of a row
   private var renaming: String?
   private var undoNew: (() -> Void)? // While a new folder gets its first name
   private(set) var player: VideoPlayerPage?
@@ -81,7 +83,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     hint.isBordered = false
     hint.cell?.wraps = true
     hint.alignment = .left
-    hint.attributedTitle = NSAttributedString(string: "Make a folder to group your sites", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Style.dim])
+    hint.attributedTitle = NSAttributedString(string: "Make a folder to group your pages", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Style.dim])
     hint.target = self
     hint.action = #selector(hintClicked)
     (sideParts + [line, scroll, empty]).forEach(addSubview)
@@ -143,10 +145,13 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   @objc private func show() {
     if let player, VideoLibrary.video(at: player.video.file) == nil { closePlayer() }
     guard renaming == nil else { return } // Not under someone's hands. It comes after
-    func row(_ site: String, _ isInside: Bool) -> Row { Row(site: site, isInside: isInside, count: store.items(of: site).count) }
-    let new = store.folders.flatMap { folder in [Row(folder: folder)] + (folder.isOpen ? store.sites(in: folder).map { row($0, true) } : []) } + store.looseSites.map { row($0, false) }
-    let isThere = chosen.map { id in store.folders.contains { $0.id == id } || store.has(id) } ?? false
-    if !isThere { chosen = (new.first { $0.folder == nil } ?? new.first)?.id }
+    let sites = store.sites.map { Row(site: $0, count: store.items(of: $0).count) }
+    let new = store.folders.flatMap { folder in
+      let items = store.items(in: folder)
+      return [Row(folder: folder, count: items.count)] + (folder.isOpen ? store.sites(in: folder).map { site in Row(site: site, inside: folder.id, count: items.filter { $0.site == site }.count) } : [])
+    } + (store.folders.isEmpty || sites.isEmpty ? [] : [Row()]) + sites // Every page is below its site too, in folders or not
+    if let now = chosen, !new.contains(where: { $0.id == now }) { chosen = now.split(separator: "/").first.map(String.init) } // The folder, when its site is gone from it or it is closed
+    if !new.contains(where: { $0.id == chosen && !$0.isHeading }) { chosen = (sites.first ?? new.first)?.id }
     if new != rows {
       rows = new
       side.reloadData()
@@ -162,9 +167,12 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   }
 
   private func showCards() {
-    let folder = store.folders.first { $0.id == chosen }
-    let names = folder.map(store.sites) ?? [chosen].compactMap { $0 }
-    let new = names.map { Section(site: $0, items: store.items(of: $0)) }
+    let row = rows.first { $0.id == chosen }, folder = row?.folder, place = shownFolder
+    let names = folder.map(store.sites) ?? [row?.site].compactMap { $0 }
+    let new = names.map { site in
+      let items = (place.map(store.items(in:)) ?? store.items).filter { $0.site == site }
+      return Section(site: site, items: items, folders: items.map { store.folders(of: $0).filter { $0.id != folder?.id && $0.id != row?.inside }.map(\.name).joined(separator: ", ") })
+    }
     if new != sections {
       let selected = item(at: grid.selectionIndexPaths.first)?.id
       sections = new
@@ -172,12 +180,17 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
       if let place = path(of: selected) { grid.selectItems(at: [place], scrollPosition: []) }
     }
     empty.isHidden = !new.allSatisfy(\.items.isEmpty)
-    let how = "Open a page there and click the bookmark at the top, or press ⌘D."
-    empty.stringValue = if let folder, new.isEmpty { "“\(folder.name)” has no sites yet. Drag a site onto it, or choose Add Site in its menu." }
+    let how = "Open a page there and click the plus in the address bar, or press ⌘D."
+    empty.stringValue = if let folder, new.isEmpty { "“\(folder.name)” is empty. When you save a page, tick this folder. For a page that is saved already, choose Folders in its menu." }
       else if new.count == 1 { "Nothing saved from \(new[0].site) yet. \(how)" }
-      else if folder != nil { "Nothing saved from these sites yet. \(how)" }
-      else { "Your saved links will be here, sorted by site. To save a page, click the bookmark at the top, or press ⌘D." }
+      else { "Your saved links will be here, sorted by site. To save a page, click the plus in the address bar, or press ⌘D." }
     needsLayout = true
+  }
+
+  /// The one whose pages are on the right, all or those of one site.
+  private var shownFolder: PageFolder? {
+    let row = rows.first { $0.id == chosen }
+    return row?.folder ?? store.folders.first { $0.id == row?.inside }
   }
 
   @objc private func showProgress() { for card in cards { card.showProgress() } }
@@ -185,7 +198,6 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   func choose(_ id: String) {
     closePlayer()
-    if let folder = store.folder(of: id), !folder.isOpen { store.setOpen(folder.id, true) }
     chosen = id
     store.last = id
     show()
@@ -259,6 +271,8 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   func delete(_ item: CollectionItem) { browser?.showNote("Deleted", undo: store.delete([item])) }
 
+  private func takeOut(_ items: [CollectionItem], of folder: PageFolder) { browser?.showNote("Removed from “\(folder.name)”", undo: store.take(items, outOf: folder.id)) }
+
   func menu(for item: CollectionItem, _ card: Card) -> NSMenu {
     let menu = NSMenu()
     let isBusy = item.link.flatMap { store.downloads[$0.id] }?.isRunning == true
@@ -272,7 +286,9 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
       if link.hasVideo, !isBusy { menu.addItem(ActionItem(item.video == nil ? "Download…" : "Replace Quality…") { [weak self, weak card] in if let card { self?.download(item, under: card.dots) } }) }
     }
     if let video = item.video { menu.addItem(ActionItem("Show in Finder") { VideoLibrary.showInFinder(video) }) }
+    menu.addItem(ActionItem("Folders…") { [weak self, weak card] in if let card { self?.browser?.openPicker(for: item, under: card.dots) } })
     menu.addItem(.separator())
+    if let folder = shownFolder { menu.addItem(ActionItem("Remove from “\(folder.name)”") { [weak self] in self?.takeOut([item], of: folder) }) }
     if item.video != nil, item.link != nil {
       menu.addItem(ActionItem("Delete Video, Keep Link") { [weak self] in if let self { browser?.showNote("Video deleted", undo: store.deleteVideo(item)) } })
     }
@@ -282,15 +298,10 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   // MARK: Folders and sites
 
-  func addFolder(for site: String? = nil) {
-    let before = site.flatMap(store.folder)?.id
-    let id = store.addFolder()
-    if let site { store.move(site, to: id) }
+  func addFolder(with items: [CollectionItem] = []) {
+    let id = store.addFolder(with: items)
     rename(id)
-    undoNew = { [weak self] in
-      if let site { self?.store.move(site, to: before) }
-      self?.store.deleteFolder(id)
-    }
+    undoNew = { [weak self] in self?.store.deleteFolder(id) }
   }
 
   /// Its name can be typed at once.
@@ -334,43 +345,42 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
         ActionItem("Add Site…") { [weak self] in self?.askForSite(folder.id) },
         ActionItem("Rename") { [weak self] in self?.rename(folder.id) },
         .separator(),
-        ActionItem("Delete Folder") { [weak self] in self?.store.deleteFolder(folder.id) },
+        ActionItem("Delete Folder") { [weak self] in if let self { browser?.showNote("Folder deleted. Its pages are still saved", undo: store.deleteFolder(folder.id)) } },
       ]
     } else {
-      let site = row.site
-      let move = NSMenuItem(title: "Move to Folder", action: nil, keyEquivalent: "")
-      move.submenu = CollectionsView.folderMenu(for: site) { [weak self] in self?.addFolder(for: site) }
-      menu.items = [
-        ActionItem("Open Site") { [weak self] in if let url = URL(string: "https://\(site)") { self?.browser?.open(url) } },
-        move,
-        .separator(),
-        ActionItem("Delete Collection…") { [weak self] in self?.askToDelete(site) },
-      ]
+      let site = row.site, folder = store.folders.first { $0.id == row.inside }
+      let add = NSMenuItem(title: "Add to Folder", action: nil, keyEquivalent: "")
+      add.submenu = folderMenu(for: folder.map(store.items(in:))?.filter { $0.site == site } ?? store.items(of: site))
+      menu.items = [ActionItem("Open Site") { [weak self] in if let url = Collections.home(of: site) { self?.browser?.open(url) } }, add, .separator()]
+      if let folder {
+        menu.addItem(ActionItem("Remove from “\(folder.name)”") { [weak self] in if let self { takeOut(store.items(in: folder).filter { $0.site == site }, of: folder) } })
+      } else {
+        menu.addItem(ActionItem("Delete Collection…") { [weak self] in self?.askToDelete(site) })
+      }
     }
     return menu
   }
 
-  static func folderMenu(for site: String, onNew: @escaping () -> Void) -> NSMenu {
-    let menu = NSMenu(), now = Collections.shared.folder(of: site)?.id
-    for folder in Collections.shared.folders {
-      let item = ActionItem(folder.name) { Collections.shared.move(site, to: folder.id) }
-      item.state = folder.id == now ? .on : .off
-      menu.addItem(item)
+  /// A tick is for a folder that has all of them, a line for one that has some.
+  private func folderMenu(for items: [CollectionItem]) -> NSMenu {
+    let menu = NSMenu()
+    for folder in store.folders {
+      let count = items.filter(folder.has).count, hasAll = count == items.count && count > 0
+      let line = ActionItem(folder.name) { [weak self] in if hasAll { self?.takeOut(items, of: folder) } else { self?.store.put(items, in: folder.id) } }
+      line.state = hasAll ? .on : count > 0 ? .mixed : .off
+      menu.addItem(line)
     }
     if !menu.items.isEmpty { menu.addItem(.separator()) }
-    menu.addItem(ActionItem("New Folder…", onNew))
-    let none = ActionItem("No Folder") { Collections.shared.move(site, to: nil) }
-    none.state = now == nil ? .on : .off
-    menu.addItem(none)
+    menu.addItem(ActionItem("New Folder…") { [weak self] in self?.addFolder(with: items) })
     return menu
   }
 
   /// False if that is not an address.
   @discardableResult func addSite(_ text: String, to folder: String) -> Bool {
     guard let url = Browser.url(from: text.trimmingCharacters(in: .whitespaces)), VideoDownload.isWeb(url), url.host?.contains(".") == true || url.host == "localhost" else { return false }
-    let site = VideoLibrary.site(of: url)
-    store.move(site, to: folder)
-    choose(site)
+    let link = store.item(for: url)?.link ?? store.save(url, title: "", hasVideo: Collections.youTubeID(url) != nil)
+    if let item = store.link(link.id) { store.put([item], in: folder) }
+    choose(folder)
     return true
   }
 
@@ -378,7 +388,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     guard let window else { return }
     let alert = NSAlert(), field = NSTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
     alert.messageText = "Add a site"
-    alert.informativeText = "What you save from it goes in this folder."
+    alert.informativeText = "Its address is saved in this folder."
     field.placeholderString = "example.com"
     alert.accessoryView = field
     alert.addButton(withTitle: "Add")
@@ -409,7 +419,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     switch event.keyCode {
     case 53: break
     case 36, 76, 49: if let item { open(item, asPage: event.modifierFlags.contains(.command)) }
-    case 51, 117: if let item { delete(item) }
+    case 51, 117: if let item { if let folder = shownFolder { takeOut([item], of: folder) } else { delete(item) } } // As in Photos, only out of the folder that is open
     case 123...126 where item == nil:
       if let first = sections.firstIndex(where: { !$0.items.isEmpty }) { grid.selectItems(at: [IndexPath(item: 0, section: first)], scrollPosition: .nearestHorizontalEdge) }
     default: return false
@@ -432,10 +442,12 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   // MARK: The list
 
   func numberOfRows(in table: NSTableView) -> Int { rows.count }
+  func tableView(_ table: NSTableView, shouldSelectRow row: Int) -> Bool { !rows[row].isHeading }
   func tableView(_ table: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SideRow() }
 
   func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
     let row = rows[row]
+    if row.isHeading { return SideHeading() }
     return SideCell(row, menu: { [weak self] in self?.menu(for: row) ?? NSMenu() }, onFold: { [weak self] in if let folder = row.folder { self?.store.setOpen(folder.id, !folder.isOpen) } })
   }
 
@@ -448,27 +460,34 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   }
 
   func tableView(_ table: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-    guard rows[row].folder == nil else { return nil }
+    guard rows[row].folder == nil, !rows[row].isHeading else { return nil }
     let item = NSPasteboardItem()
-    item.setString(rows[row].site, forType: CollectionsView.dragged)
+    item.setString(rows[row].id, forType: CollectionsView.dragged)
     return item
   }
 
-  /// The folder that a site dropped on this row goes to. None is for no folder.
+  /// The folder that a site dropped on this row is added to.
   func folder(at row: Int) -> Int? {
-    guard rows.indices.contains(row), rows[row].folder != nil || rows[row].isInside else { return nil }
+    guard rows.indices.contains(row), rows[row].folder != nil || rows[row].inside != nil else { return nil }
     return rows[...row].lastIndex { $0.folder != nil }
   }
 
   func tableView(_ table: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
-    guard info.draggingSource as? NSTableView === table else { return [] }
-    table.setDropRow(folder(at: table.row(at: table.convert(info.draggingLocation, from: nil))) ?? -1, dropOperation: .on)
-    return .move
+    guard info.draggingSource as? NSTableView === table, let row = folder(at: table.row(at: table.convert(info.draggingLocation, from: nil))) else { return [] }
+    table.setDropRow(row, dropOperation: .on)
+    return .copy // It stays where it was too
   }
 
   func tableView(_ table: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
-    guard let site = info.draggingPasteboard.string(forType: CollectionsView.dragged), store.has(site) else { return false }
-    store.move(site, to: rows.indices.contains(row) ? rows[row].folder?.id : nil)
+    guard let id = info.draggingPasteboard.string(forType: CollectionsView.dragged), rows.indices.contains(row), let folder = rows[row].folder else { return false }
+    return add(id, to: folder.id)
+  }
+
+  /// What a row of a site has, to one more folder.
+  func add(_ row: String, to folder: String) -> Bool {
+    guard let row = rows.first(where: { $0.id == row && $0.folder == nil && !$0.isHeading }) else { return false }
+    let place = store.folders.first { $0.id == row.inside }
+    store.put((place.map(store.items(in:)) ?? store.items).filter { $0.site == row.site }, in: folder)
     return true
   }
 
@@ -479,7 +498,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   func collectionView(_ grid: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
     let item = grid.makeItem(withIdentifier: CollectionsView.cell, for: path)
-    (item as? CardItem)?.card.show(sections[path.section].items[path.item], in: self)
+    (item as? CardItem)?.card.show(sections[path.section].items[path.item], folders: sections[path.section].folders[path.item], in: self)
     return item
   }
 
@@ -529,7 +548,7 @@ private final class SideRow: NSTableRowView {
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  override func mouseEntered(with event: NSEvent) { hovered = true }
+  override func mouseEntered(with event: NSEvent) { hovered = subviews.contains { $0 is SideCell } }
   override func mouseExited(with event: NSEvent) { hovered = false }
   override var isSelected: Bool { didSet { needsDisplay = true } }
   private var shape: NSBezierPath { NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: Style.radius, yRadius: Style.radius) }
@@ -545,6 +564,23 @@ private final class SideRow: NSTableRowView {
     let shape = shape
     shape.lineWidth = 2
     shape.stroke()
+  }
+}
+
+/// Above the sites, when there are folders too.
+private final class SideHeading: BarView {
+  private let name = NSTextField(labelWithString: "All Sites")
+  init() {
+    super.init()
+    name.font = .systemFont(ofSize: 11, weight: .semibold)
+    name.textColor = Style.dim
+    addSubview(name)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func layout() {
+    super.layout()
+    let size = name.intrinsicContentSize
+    name.frame = NSRect(x: Style.gap - 2, y: bounds.height - size.height - Style.gap / 2, width: ceil(size.width) + 4, height: size.height)
   }
 }
 
@@ -574,8 +610,8 @@ private final class SideCell: BarView {
       icon.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
     } else {
       icon.image = siteIcon(row.site)
-      count.stringValue = "\(row.count)"
     }
+    count.stringValue = "\(row.count)"
     dots = PanelButton("ellipsis", "More", size: 13) { [weak self] in if let self { makeMenu().open(under: dots) } }
     dots.isHidden = true
     icon.contentTintColor = Style.dim
@@ -603,7 +639,7 @@ private final class SideCell: BarView {
     if let fold { // As wide as an icon, so names line up
       fold.frame = NSRect(x: x - 4, y: (bounds.height - 24) / 2, width: 24, height: 24)
       x += 16 + Style.gap / 2
-    } else if row.isInside {
+    } else if row.inside != nil {
       x += 16 + Style.gap / 2
     }
     icon.frame = NSRect(x: x, y: (bounds.height - 16) / 2, width: 16, height: 16)
@@ -764,13 +800,14 @@ final class Card: BarView {
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ item: CollectionItem, in owner: CollectionsView) {
+  func show(_ item: CollectionItem, folders: String, in owner: CollectionsView) {
     self.item = item
     self.owner = owner
     hovered = false
     name.stringValue = item.title
-    about.stringValue = item.video.map { sizeText($0.size) } ?? "Link"
-    toolTip = item.title
+    about.stringValue = (item.video.map { sizeText($0.size) } ?? "Link") + (folders.isEmpty ? "" : " · " + folders)
+    about.lineBreakMode = .byTruncatingTail
+    toolTip = item.title + (folders.isEmpty ? "" : "\nIn " + folders)
     let kind = item.video.map { $0.isSound ? "Sound" : $0.quality } ?? ""
     setAccessibilityLabel([item.title, kind, about.stringValue].filter { !$0.isEmpty }.joined(separator: ", "))
     set(Collections.shared.knownPicture(of: item))
