@@ -107,18 +107,15 @@ static class Menus {
 
   // MARK: Collections
 
-  /// For the button of a page that is saved already.
-  public static ContextMenu ForSaved(Browser browser, CollectionItem item) => Menu(
-    Item("Show in Collections", () => browser.OpenCollection(item.Site)),
-    FolderMenu("Move Site to Folder", item.Site, () => { browser.OpenCollection(item.Site); OwnPages.AddFolder(browser.Active, item.Site); }),
-    Line(),
-    Item(item.Video == null ? "Remove Link" : "Delete", () => browser.ShowNote(item.Video == null ? "Link removed" : "Deleted", undo: Collections.Shared.Delete([item]))));
-
-  private static MenuItem FolderMenu(string title, string site, Action onNew) {
-    var now = Collections.Shared.FolderOf(site)?.Id;
-    var folders = Collections.Shared.Folders.Select(folder => Item(folder.Name, () => Collections.Shared.Move(site, folder.Id), isChecked: folder.Id == now)).ToList<Control>();
+  /// A tick is for a folder that has all of them, a line for one that has some.
+  private static MenuItem FolderMenu(Tab tab, Browser browser, List<CollectionItem> items) {
+    var folders = Collections.Shared.Folders.Select(folder => {
+      var count = items.Count(folder.Has);
+      var hasAll = count == items.Count && count > 0;
+      return Item(folder.Name, () => { if (hasAll) OwnPages.TakeOut(browser, items, folder); else Collections.Shared.Put(items, folder.Id); }, isChecked: hasAll, icon: count > 0 && !hasAll ? Icons.Make("minus", 14) : null);
+    }).ToList<Control>();
     if (folders.Count > 0) folders.Add(Line());
-    return Sub(title, [.. folders, Item("New Folder…", onNew), Item("No Folder", () => Collections.Shared.Move(site, null), isChecked: now == null)]);
+    return Sub("Add to Folder", [.. folders, Item("New Folder…", () => OwnPages.AddFolder(tab, items))]);
   }
 
   /// For a card. `place` is where its dots are.
@@ -133,7 +130,9 @@ static class Menus {
       if (link.HasVideo && CardDownloads.For(link.Id)?.IsRunning != true) Add(item.Video == null ? "Download…" : "Replace Quality…", () => browser.OpenPanel(CardDownloads.Start(link, browser), item, place));
     }
     if (item.Video is { } saved) Add("Show in File Explorer", () => Explorer.Show(saved.File));
+    Add("Folders…", () => browser.OpenPicker(item, place));
     menu.Items.Add(Line());
+    if (OwnPages.ShownFolder is { } folder) Add($"Remove from “{folder.Name}”", () => OwnPages.TakeOut(browser, [item], folder));
     if (item is { Video: not null, Link: not null }) Add("Delete Video, Keep Link", () => browser.ShowNote("Video deleted", undo: store.DeleteVideo(item)));
     Add("Delete", () => browser.ShowNote("Deleted", undo: store.Delete([item])));
     return menu;
@@ -146,12 +145,13 @@ static class Menus {
       Item("Add Site…", () => OwnPages.AskForSite(tab, browser, id)),
       Item("Rename", () => OwnPages.Rename(tab, id)),
       Line(),
-      Item("Delete Folder", () => store.DeleteFolder(id)));
+      Item("Delete Folder", () => browser.ShowNote("Folder deleted. Its pages are still saved", undo: store.DeleteFolder(id))));
+    var (items, place, site) = OwnPages.RowOf(id);
     return Menu(
-      Item("Open Site", () => { if (Address.Url(id) is { } url) browser.Open(url); }),
-      FolderMenu("Move to Folder", id, () => OwnPages.AddFolder(tab, id)),
+      Item("Open Site", () => { if (Collections.Home(site) is { } url) browser.Open(url); }),
+      FolderMenu(tab, browser, items),
       Line(),
-      Item("Delete Collection…", () => OwnPages.AskToDelete(browser, id)));
+      place != null ? Item($"Remove from “{place.Name}”", () => OwnPages.TakeOut(browser, items, place)) : Item("Delete Collection…", () => OwnPages.AskToDelete(browser, site)));
   }
 
   /// For the video that plays.

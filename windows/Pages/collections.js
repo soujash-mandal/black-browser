@@ -4,7 +4,7 @@ let state, rows = [], cards = [], chosenCard = '', renaming = '', isFirst = true
 const looks = new Map(); // What was read from the videos themselves: their length, and a picture
 
 const rowsView = el('.rows.scroll', { tabIndex: 0, role: 'listbox', 'aria-label': 'Folders and Sites' });
-const hint = el('button.hint', { type: 'button', onclick: () => post('newFolder') }, 'Make a folder to group your sites');
+const hint = el('button.hint', { type: 'button', onclick: () => post('newFolder') }, 'Make a folder to group your pages');
 const side = el('aside.side', {}, el('header', {}, el('span.grow', {}, 'Collections'), iconButton('new-folder', 'New Folder', () => post('newFolder'), 16)), hint, rowsView);
 const grid = el('.cards.scroll', { tabIndex: 0, 'aria-label': 'Links' });
 const main = el('main', {}, side, grid);
@@ -19,9 +19,9 @@ const clock = (seconds) => {
 
 function showRows() {
   const top = rowsView.scrollTop;
-  const make = (id, isInside, count, folder) => {
-    const name = folder?.name ?? id, isChosen = id === state.chosen;
-    const view = el('.row' + (isInside ? '.inside' : '') + (folder ? '.folder' : '') + (isChosen ? '.chosen' : ''), { title: name, role: 'option', 'aria-selected': String(isChosen), draggable: !folder });
+  const make = (site, inside, count, folder) => {
+    const id = folder?.id ?? (inside ? inside + '/' : '') + site, name = folder?.name ?? site, isChosen = id === state.chosen;
+    const view = el('.row' + (inside ? '.inside' : '') + (folder ? '.folder' : '') + (isChosen ? '.chosen' : ''), { title: name, role: 'option', 'aria-selected': String(isChosen), draggable: !folder });
     const dots = iconButton('more', 'More', () => post('rowMenu', { id, place: placeOf(dots) }), 16);
     dots.classList.add('dots');
     dots.tabIndex = -1;
@@ -30,16 +30,18 @@ function showRows() {
       fold.classList.add('fold');
       fold.tabIndex = -1;
       view.append(fold, icon('folder'));
-    } else view.append(siteIcon(id));
-    view.append(el('span.name.grow.cut', {}, name), folder ? '' : el('span.count.number', {}, String(count)), dots);
+    } else view.append(siteIcon(site));
+    view.append(el('span.name.grow.cut', {}, name), el('span.count.number', {}, String(count)), dots);
     view.addEventListener('mousedown', (event) => { if (event.button === 0 && !event.target.closest('button, input')) choose(id); });
     view.addEventListener('contextmenu', (event) => post('rowMenu', { id, place: placeAt(event), isLeft: true }));
-    view.addEventListener('dragstart', (event) => { event.dataTransfer.setData('text/plain', id); event.dataTransfer.effectAllowed = 'move'; dragged = id; });
+    view.addEventListener('dragstart', (event) => { event.dataTransfer.setData('text/plain', id); event.dataTransfer.effectAllowed = 'copy'; dragged = id; });
     view.addEventListener('dragend', () => { dragged = ''; mark(); });
-    return { id, folder, view };
+    return { id, folder, inside, view };
   };
-  rows = [...state.folders.flatMap((folder) => [make(folder.id, false, 0, folder), ...(folder.isOpen ? folder.sites.map(({ site, count }) => ({ ...make(site, true, count), inside: folder.id })) : [])]), ...state.loose.map(({ site, count }) => make(site, false, count))];
+  rows = [...state.folders.flatMap((folder) => [make('', '', folder.count, folder), ...(folder.isOpen ? folder.sites.map(({ site, count }) => make(site, folder.id, count)) : [])]), ...state.loose.map(({ site, count }) => make(site, '', count))];
   rowsView.replaceChildren(...rows.map(({ view }) => view));
+  const first = rows.find(({ folder, inside }) => !folder && !inside); // Every page is below its site too, in folders or not
+  if (first && state.folders.length) first.view.before(el('.heading', { role: 'presentation' }, 'All Sites'));
   rowsView.scrollTop = top;
   hint.hidden = state.folders.length > 0;
 }
@@ -51,13 +53,13 @@ function choose(id) {
   grid.scrollTop = 0;
 }
 
-// Sites can be dragged onto a folder, or out of it.
+// Sites can be dragged onto a folder, and stay where they were too.
 let dragged = '';
 const folderUnder = (event) => { const row = rows.find(({ view }) => view.contains(event.target)); return row?.folder?.id ?? row?.inside ?? ''; };
 const mark = (folder = '') => { for (const { id, view } of rows) view.classList.toggle('over', !!folder && id === folder); };
-side.addEventListener('dragover', (event) => { if (!dragged) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; mark(folderUnder(event)); });
+side.addEventListener('dragover', (event) => { const folder = dragged && folderUnder(event); mark(folder); if (!folder) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; });
 side.addEventListener('dragleave', (event) => { if (!side.contains(event.relatedTarget)) mark(); });
-side.addEventListener('drop', (event) => { if (!dragged) return; event.preventDefault(); post('move', { site: dragged, to: folderUnder(event) }); mark(); });
+side.addEventListener('drop', (event) => { if (!dragged) return; event.preventDefault(); post('add', { row: dragged, to: folderUnder(event) }); mark(); });
 
 rowsView.addEventListener('keydown', (event) => {
   if (event.target !== rowsView || event.altKey || event.ctrlKey) return;
@@ -103,9 +105,8 @@ function showCards() {
     el('.grid', {}, ...items.map((item) => makeCard(item))),
   ]);
   const how = 'Open a page there and click the plus in the address bar, or press Ctrl+D.';
-  if (!cards.length) parts.push(el('.empty', {}, folder && !state.sections.length ? `“${folder.name}” has no sites yet. Drag a site onto it, or choose Add Site in its menu.`
+  if (!cards.length) parts.push(el('.empty', {}, folder && !state.sections.length ? `“${folder.name}” is empty. When you save a page, tick this folder. For a page that is saved already, choose Folders in its menu.`
     : state.sections.length === 1 ? `Nothing saved from ${state.sections[0].site} yet. ${how}`
-    : folder ? `Nothing saved from these sites yet. ${how}`
     : 'Your saved links will be here, sorted by site. To save a page, click the plus in the address bar, or press Ctrl+D.'));
   grid.replaceChildren(...parts);
   grid.scrollTop = top;
@@ -113,7 +114,7 @@ function showCards() {
 }
 
 function makeCard(item) {
-  const { video } = item;
+  const { video } = item, about = item.about + (item.folders ? ' · ' + item.folders : '');
   const look = el('.look'), isLink = !video && !item.hasVideo;
   const dots = iconButton('more', 'More', () => post('itemMenu', { id: item.id, place: placeOf(dots) }), 16);
   dots.tabIndex = -1;
@@ -123,11 +124,11 @@ function makeCard(item) {
   const pill = !video && item.hasVideo ? el('button.pill', { type: 'button', tabIndex: -1, onclick: (event) => { event.stopPropagation(); post('download', { id: item.id, place: placeOf(pill) }); } }, icon('download', 13, { weight: 2.5 }), 'Download') : null;
   look.append(left, right, ...(pill ? [pill] : []));
   if (item.part) { const part = el('i'); part.style.width = item.part * 100 + '%'; look.append(el('.played', {}, part)); }
-  const view = el('.card', { title: item.title, role: 'group', 'aria-label': [item.title, item.kind, item.about].filter(Boolean).join(', '),
+  const view = el('.card', { title: item.title + (item.folders ? '\nIn ' + item.folders : ''), role: 'group', 'aria-label': [item.title, item.kind, about].filter(Boolean).join(', '),
     onclick: (event) => { chooseCard(card, false); post('openItem', { id: item.id, asPage: event.ctrlKey }); },
     onauxclick: (event) => { if (event.button === 1) post('openItem', { id: item.id, asPage: true }); },
     oncontextmenu: (event) => { chooseCard(card, false); post('itemMenu', { id: item.id, place: placeAt(event), isLeft: true }); },
-  }, look, el('.words', {}, el('.grow', {}, el('.title', {}, item.title), el('.about', {}, item.about)), dots));
+  }, look, el('.words', {}, el('.grow', {}, el('.title', {}, item.title), el('.about.cut', {}, about)), dots));
   view.classList.toggle('chosen', item.id === chosenCard);
   const card = { item, view, look, right, badges: [left, right, pill] };
   cards.push(card);

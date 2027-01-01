@@ -11,7 +11,7 @@
     <Description>Simple Browser</Description>
     <Company>Simple Browser</Company>
     <!-- Goes up with every new build that is put to use, together with the Mac's. -->
-    <Version>0.1.35</Version>
+    <Version>0.1.36</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

@@ -32,7 +32,7 @@ Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Sea
 | Alt+Left and Alt+Right | Back and forward |
 | Ctrl+H | History |
 | Ctrl+J | Collections |
-| Ctrl+D | Save the page to its collection |
+| Ctrl+D | Save the page to Collections and choose its folders |
 | Ctrl+Shift+D | Bookmark the page, or remove its bookmark |
 | Ctrl+, | Settings |
 | Ctrl+Plus, Ctrl+Minus and Ctrl+0 | Make the page larger, smaller or its actual size |

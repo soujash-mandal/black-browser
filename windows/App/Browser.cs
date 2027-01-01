@@ -21,6 +21,7 @@ sealed class Browser : Window {
   public readonly HomeView Home; // In an empty tab
   private readonly List<Tab> tabs = [];
   private readonly VideoPanel panel;
+  public readonly FolderPicker Picker;
   private readonly Toast toast;
   private readonly SuggestionList suggestions;
   private readonly WindowChrome chrome = new() { CaptionHeight = Look.StripHeight + Look.RowHeight, GlassFrameThickness = new(0), CornerRadius = new(0), ResizeBorderThickness = new(6), UseAeroCaptionButtons = false };
@@ -75,6 +76,7 @@ sealed class Browser : Window {
     Listen();
     Show();
     panel = new(this);
+    Picker = new(this);
     toast = new(this);
     suggestions = new(this) { OnPick = visit => Open(visit.Url) };
     Collections.Shared.Changed += CollectionsChanged;
@@ -115,6 +117,7 @@ sealed class Browser : Window {
 
   public void Select(Tab tab) {
     panel?.Close();
+    Picker?.Close();
     menu?.IsOpen = false;
     Active = tab;
     LeaveAddress();
@@ -256,13 +259,33 @@ sealed class Browser : Window {
     _ = Pictures.Complete(link, tab);
   }
 
-  /// Saves at once. For a page that is saved already, it opens a menu.
+  /// Saves at once, and asks for its folders. For a page that is saved already, it only shows them.
   public void SavePage() {
     if (WebPage is not { } url) return;
-    if (Collections.Shared.For(url) is { } item) { Open(Menus.ForSaved(this, item), Row.IsShown(Row.Save) ? Row.Save : Row.Menu); return; }
-    var link = Collections.Shared.Save(url, Address.CleanTitle(Active.Title), Active.Video != null || Sites.YouTubeId(url) != null);
-    ShowNote($"Saved to {link.Site}");
+    Row.UpdateLayout();
+    var (store, under) = (Collections.Shared, new VideoPanel.Anchor(Row.IsShown(Row.Save) ? Row.Save : Row.Menu));
+    if (ClosesPicker(under)) return;
+    if (store.For(url) is { } item) { Picker.Open(item, false, under); return; }
+    var link = store.Save(url, Address.CleanTitle(Active.Title), Active.Video != null || Sites.YouTubeId(url) != null);
+    if (store.Link(link.Id) is { } saved) Picker.Open(saved, true, under);
     _ = Pictures.Complete(link, Active);
+  }
+
+  /// For a card. `place` is where its button is in the page.
+  public void OpenPicker(CollectionItem item, Rect place) {
+    var under = new VideoPanel.Anchor(Space, place, item.Id);
+    if (!ClosesPicker(under)) Picker.Open(item, false, under);
+  }
+
+  /// If the click was only to close it.
+  private bool ClosesPicker(VideoPanel.Anchor button) {
+    suggestions.Hide();
+    panel.Close();
+    var wasOpen = Picker.IsOpen;
+    Picker.Close();
+    if (Picker.Under?.IsSame(button) == true && (wasOpen || Environment.TickCount64 - Picker.ClosedAt < 300)) return true;
+    Activate();
+    return false;
   }
 
   public void OpenSiteCollection() { if (WebPage is { } url && VideoLibrary.Site(url) is var site && Collections.Shared.Has(site)) OpenCollection(site); else Show("collections"); }
@@ -275,6 +298,7 @@ sealed class Browser : Window {
   private void CollectionsChanged() {
     foreach (var tab in tabs) { tab.Download.ForgetLostFile(); FindPicture(tab); }
     ShowVideoTools();
+    Picker.Refresh();
   }
 
   // MARK: Bookmarks
@@ -533,6 +557,7 @@ sealed class Browser : Window {
     suggestions.Hide();
     var wasOpen = panel.IsOpen;
     panel.Close();
+    Picker.Close();
     if (panel.Under?.IsSame(button) == true && (wasOpen || Environment.TickCount64 - panel.ClosedAt < 300)) return true;
     Activate();
     return false;
@@ -742,8 +767,8 @@ sealed class Browser : Window {
     Activated += (_, _) => { LastUsed = Environment.TickCount64; if (IsEditing && Active?.IsEmpty == false && typing != "" && Row.Field.Text == typing) suggestions.Show(History.Shared.Suggest(typing), typing, Row.Box); };
     Deactivated += (_, _) => suggestions?.Hide();
     LocationChanged += (_, _) => { suggestions?.Hide(); toast?.Follow(); };
-    SizeChanged += (_, _) => { Strip.LetGo(); Marks.LetGo(); Home.LetGo(); suggestions?.Hide(); panel?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
-    StateChanged += (_, _) => { FitFrame(); if (WindowState == WindowState.Minimized) { suggestions?.Hide(); panel?.Close(); toast?.Hide(); } };
+    SizeChanged += (_, _) => { Strip.LetGo(); Marks.LetGo(); Home.LetGo(); suggestions?.Hide(); panel?.Close(); Picker?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
+    StateChanged += (_, _) => { FitFrame(); if (WindowState == WindowState.Minimized) { suggestions?.Hide(); panel?.Close(); Picker?.Close(); toast?.Hide(); } };
     Closed += (_, _) => {
       IsClosed = true;
       foreach (var tab in tabs) tab.Close();
@@ -794,6 +819,7 @@ sealed class Browser : Window {
   public void ToggleFullScreen() {
     suggestions?.Hide();
     panel?.Close();
+    Picker?.Close();
     isFullScreen = !isFullScreen;
     if (isFullScreen) {
       before = (WindowState, WindowState == WindowState.Normal ? new(Left, Top, Width, Height) : RestoreBounds);

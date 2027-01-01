@@ -112,19 +112,37 @@ static partial class OwnPages {
     name = video.Name, url = $"https://{VideoHost}/{Uri.EscapeDataString(video.Site)}/{Uri.EscapeDataString(video.FileName)}?{video.Size}", title = video.Title, site = video.Site, quality = video.Quality, isSound = video.IsSound,
     seconds = Settings.Shared.VideoPlace(video.Name)?[0], volume = Settings.Shared.VideoVolume };
 
+  /// The folder and the site that a row of the list stands for: a folder, a site in it, or a site with all that was saved from it.
+  private static (PageFolder? Folder, string? Site) Place(string? row) {
+    if (row == null) return (null, null);
+    if (Collections.Shared.Folder(row) is { } folder) return (folder, null);
+    return row.Split('/') is [var id, var site] ? (Collections.Shared.Folder(id), site) : (null, row);
+  }
+  public static PageFolder? ShownFolder => Place(Collections.Shared.Last).Folder;
+  /// What a row of a site has.
+  public static (List<CollectionItem> Items, PageFolder? Folder, string Site) RowOf(string row) {
+    var (folder, site) = Place(row);
+    return ([.. (folder == null ? Collections.Shared.Items : Collections.Shared.In(folder)).Where(item => site == null || item.Site == site)], folder, site ?? "");
+  }
+
+  public static void TakeOut(Browser browser, IEnumerable<CollectionItem> items, PageFolder folder) => browser.ShowNote($"Removed from “{folder.Name}”", undo: Collections.Shared.Take(items, folder.Id));
+
   private static void SendCollections(Tab tab) {
     var store = Collections.Shared;
-    object Row(string site) => new { site, count = store.Of(site).Count() };
-    bool IsThere(string? id) => id != null && (store.Folders.Any(folder => folder.Id == id) || store.Has(id));
-    if (!IsThere(store.Last)) store.Last = store.Folders.Where(folder => folder.IsOpen).SelectMany(Collections.SitesIn).Concat(store.LooseSites).FirstOrDefault() ?? store.Folders.FirstOrDefault()?.Id;
-    var folder = store.Folders.FirstOrDefault(folder => folder.Id == store.Last);
-    var sites = folder != null ? Collections.SitesIn(folder) : store.Last != null ? [store.Last] : [];
+    var all = store.AllSites.ToList();
+    var folders = store.Folders.Select(folder => (Folder: folder, Items: store.In(folder).ToList(), Sites: store.SitesIn(folder).ToList())).ToList();
+    bool IsThere(string? id) => id != null && (folders.Any(one => one.Folder.Id == id || one.Folder.IsOpen && one.Sites.Any(site => $"{one.Folder.Id}/{site}" == id)) || all.Contains(id));
+    if (!IsThere(store.Last)) store.Last = store.Last?.Split('/')[0]; // The folder, when its site is gone from it or it is closed
+    if (!IsThere(store.Last)) store.Last = all.FirstOrDefault() ?? store.Folders.FirstOrDefault()?.Id;
+    var (place, only) = Place(store.Last);
+    var sites = only != null ? [only] : place != null ? store.SitesIn(place).ToList() : [];
+    string Others(CollectionItem item) => string.Join(", ", store.FoldersOf(item).Where(folder => folder != place).Select(folder => folder.Name));
     Send(tab, new {
       show = "collections", chosen = store.Last,
-      folders = store.Folders.Select(folder => new { id = folder.Id, name = folder.Name, isOpen = folder.IsOpen, sites = Collections.SitesIn(folder).Select(Row) }),
-      loose = store.LooseSites.Select(Row),
-      sections = sites.Select(site => new { site, items = store.Of(site).Select(item => new {
-        id = item.Id, title = item.Title, site = item.Site, about = item.Video is { } video ? VideoLibrary.SizeText(video.Size) : "Link", hasLink = item.Link != null, hasVideo = item.Link?.HasVideo == true,
+      folders = folders.Select(one => new { id = one.Folder.Id, name = one.Folder.Name, isOpen = one.Folder.IsOpen, count = one.Items.Count, sites = one.Sites.Select(site => new { site, count = one.Items.Count(item => item.Site == site) }) }),
+      loose = all.Select(site => new { site, count = store.Of(site).Count() }), // Every page is below its site too, in folders or not
+      sections = sites.Select(site => new { site, items = (place == null ? store.Of(site) : store.In(place).Where(item => item.Site == site)).Select(item => new {
+        id = item.Id, folders = Others(item), title = item.Title, site = item.Site, about = item.Video is { } video ? VideoLibrary.SizeText(video.Size) : "Link", hasLink = item.Link != null, hasVideo = item.Link?.HasVideo == true,
         seconds = item.Link?.Seconds, pictures = item.Pictures, isGood = item.Link is { Marks.Count: > 0, IsGeneric: not true, Picture: not null }, needsFrame = item.Link is { Frame: null },
         video = item.Video == null ? null : About(item.Video), kind = item.Video == null ? "" : item.Video.IsSound ? "Sound" : item.Video.Quality, part = item.Video == null ? 0 : Settings.Shared.VideoPlace(item.Video.Name)?[1] ?? 0 }) }),
       progress = Progress() });
@@ -145,31 +163,27 @@ static partial class OwnPages {
   public static void Rename(Tab tab, string id) => Tell(tab, new { show = "rename", id });
 
   public static void Choose(Tab tab, string id) {
-    var store = Collections.Shared;
-    if (store.FolderOf(id) is { IsOpen: false } folder) store.SetOpen(folder.Id, true);
-    store.Last = id;
+    Collections.Shared.Last = id;
     Tell(tab, new { show = "cards" });
     if (isReady.Contains(tab)) SendCollections(tab);
   }
 
-  private static (string Id, string? Site, string? Before)? made; // A new folder that gets its first name
+  private static string? made; // A new folder that gets its first name
 
-  public static void AddFolder(Tab tab, string? site = null) {
-    var store = Collections.Shared;
-    var before = site == null ? null : store.FolderOf(site)?.Id;
-    var id = store.AddFolder();
-    if (site != null) store.Move(site, id);
-    made = (id, site, before);
+  public static void AddFolder(Tab tab, IEnumerable<CollectionItem>? items = null) {
+    var id = Collections.Shared.AddFolder(items: items);
+    made = id;
     if (isReady.Contains(tab)) SendCollections(tab);
     Rename(tab, id);
   }
 
   public static void AskForSite(Tab tab, Browser browser, string folder) {
-    if (Ask.Text(browser, "Add a site", "What you save from it goes in this folder, for example example.com.", yes: "Add") is not { } text) return;
+    if (Ask.Text(browser, "Add a site", "Its address is saved in this folder, for example example.com.", yes: "Add") is not { } text) return;
     if (Address.Url(text.Trim()) is not { } url || !Address.IsWeb(url) || !(url.Host.Contains('.') || url.Host == "localhost")) { browser.ShowNote($"“{text}” is not a web address"); return; }
-    var site = VideoLibrary.Site(url);
-    Collections.Shared.Move(site, folder);
-    Choose(tab, site);
+    var store = Collections.Shared;
+    var link = store.For(url)?.Link ?? store.Save(url, "", Sites.YouTubeId(url) != null);
+    if (store.Link(link.Id) is { } item) store.Put([item], folder);
+    Choose(tab, folder);
   }
 
   public static void AskToDelete(Browser browser, string site) {
@@ -225,11 +239,11 @@ static partial class OwnPages {
       case "newFolder": AddFolder(tab); break;
       case "rename": made = null; store.Rename(Text("id"), Text("name")); SendCollections(tab); break;
       case "keepName": // Typing its name was cancelled, so a new folder goes again
-        if (made is { } folder && folder.Id == Text("id")) { if (folder.Site != null) store.Move(folder.Site, folder.Before); store.DeleteFolder(folder.Id); }
+        if (made is { } id && id == Text("id")) store.DeleteFolder(id);
         made = null;
         SendCollections(tab);
         break;
-      case "move" when store.Has(Text("site")): store.Move(Text("site"), store.Folders.FirstOrDefault(one => one.Id == Text("to"))?.Id); break;
+      case "add" when store.Folder(Text("to")) is { } to: store.Put(RowOf(Text("row")).Items, to.Id); break;
       case "rowMenu": browser.Open(Menus.ForRow(tab, browser, Text("id")), browser.Space, Place(), isLeft: Is("isLeft")); break;
       // The cards
       case "openItem" when item != null:
@@ -239,6 +253,7 @@ static partial class OwnPages {
       case "itemMenu" when item != null: browser.Open(Menus.ForCard(tab, browser, item, Place()), browser.Space, Place(), isLeft: Is("isLeft")); break;
       case "download" when item?.Link != null: browser.OpenPanel(CardDownloads.Start(item.Link, browser), item, Place()); break;
       case "stop" when item?.Link != null: CardDownloads.For(item.Link.Id)?.Stop(); break;
+      case "delete" when item != null && ShownFolder is { } from: TakeOut(browser, [item], from); break; // As in Photos, only out of the folder that is open
       case "delete" when item != null: browser.ShowNote("Deleted", undo: store.Delete([item])); break;
       case "frame" when item?.Link is { Frame: null } link && Text("data") is { } data && data.StartsWith("data:image/jpeg;base64,") && data.Length < 4_000_000: Pictures.KeepFrame(Convert.FromBase64String(data[23..]), link); break;
       // The player

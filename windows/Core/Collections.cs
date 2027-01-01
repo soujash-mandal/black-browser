@@ -18,12 +18,14 @@ sealed class SavedLink {
   public string? Frame { get; set; } // Of the video itself
 }
 
-/// <summary>Sites that belong together. It is only a grouping: the files stay where they are.</summary>
-sealed class SiteFolder {
+/// <summary>Saved pages that belong together. A page can be in many folders. It is only a grouping: the files stay where they are.</summary>
+sealed class PageFolder {
   public string Id { get; set; } = Guid.NewGuid().ToString("N");
   public string Name { get; set; } = "";
-  public List<string> Sites { get; set; } = [];
+  public List<string> Sites { get; set; } = []; // Before 0.1.36 it had whole sites. Empty since
+  public HashSet<string> Items { get; set; } = []; // By the ids of their cards
   public bool IsOpen { get; set; } = true;
+  public bool Has(CollectionItem item) => Items.Contains(item.Id);
 }
 
 /// <summary>One card: a link, a saved file, or both.</summary>
@@ -40,10 +42,10 @@ sealed record CollectionItem(SavedLink? Link, SavedVideo? Video) {
 /// <summary>The saved links and their folders, in one file on this PC. The videos themselves are in VideoLibrary's folder.</summary>
 sealed class Collections {
   private sealed class Kept {
-    public List<SiteFolder> Folders { get; set; } = [];
+    public List<PageFolder> Folders { get; set; } = [];
     public List<string> Sites { get; set; } = []; // Without a folder, and maybe without a link
     public List<SavedLink> Links { get; set; } = [];
-    public string? Last { get; set; } // The site or folder that was looked at
+    public string? Last { get; set; } // The row that was looked at
   }
 
   public static Collections Shared { get; set; } = new();
@@ -61,8 +63,27 @@ sealed class Collections {
   public Collections() {
     kept = Files.ReadJson<Kept>(file) ?? new();
     Find();
+    if (kept.Folders.Any(folder => folder.Sites.Count > 0)) SortIntoFolders();
     DropPictures();
     VideoLibrary.Changed += Refresh;
+  }
+
+  /// Folders had whole sites before. What was saved from those is in the same folder now. Nobody is told: this runs while the app starts.
+  private void SortIntoFolders() {
+    foreach (var folder in kept.Folders) {
+      foreach (var site in folder.Sites) {
+        var ids = Of(site).Select(item => item.Id).ToList();
+        if (ids.Count == 0 && Home(site) is { } home) { // It was added before anything was saved from it
+          var link = new SavedLink { Address = home, Title = site, Site = site };
+          kept.Links.Add(link);
+          ids = [link.Id];
+        }
+        folder.Items.UnionWith(ids);
+      }
+      folder.Sites = [];
+    }
+    Files.WriteJson(file, kept);
+    Find();
   }
 
   private void Change(Action edit) {
@@ -96,37 +117,50 @@ sealed class Collections {
 
   // MARK: Folders and sites
 
-  public IReadOnlyList<SiteFolder> Folders => kept.Folders;
+  public IReadOnlyList<PageFolder> Folders => kept.Folders;
   public string? Last { get => kept.Last; set { if (value != kept.Last) { kept.Last = value; Files.WriteJson(file, kept); } } }
   private static IEnumerable<string> Sorted(IEnumerable<string> names) => names.Distinct().Order(StringComparer.CurrentCultureIgnoreCase);
 
-  public IEnumerable<string> AllSites => Sorted(Items.Select(item => item.Site).Concat(kept.Sites).Concat(kept.Folders.SelectMany(folder => folder.Sites)));
-  public IEnumerable<string> LooseSites => AllSites.Where(site => FolderOf(site) == null);
-  public static IEnumerable<string> SitesIn(SiteFolder folder) => Sorted(folder.Sites);
-  public SiteFolder? FolderOf(string site) => kept.Folders.FirstOrDefault(folder => folder.Sites.Contains(site));
-  public bool Has(string site) => Items.Any(item => item.Site == site) || kept.Sites.Contains(site) || FolderOf(site) != null;
-
+  /// All of them, sorted by name.
+  public IEnumerable<string> AllSites => Sorted(Items.Select(item => item.Site).Concat(kept.Sites));
+  /// Those that a folder has pages of.
+  public IEnumerable<string> SitesIn(PageFolder folder) => Sorted(In(folder).Select(item => item.Site));
+  public bool Has(string site) => Items.Any(item => item.Site == site) || kept.Sites.Contains(site);
   public IEnumerable<CollectionItem> Of(string site) => Items.Where(item => item.Site == site);
+  public IEnumerable<CollectionItem> In(PageFolder folder) => Items.Where(folder.Has);
+  public IEnumerable<PageFolder> FoldersOf(CollectionItem item) => kept.Folders.Where(folder => folder.Has(item));
+  public PageFolder? Folder(string? id) => kept.Folders.FirstOrDefault(folder => folder.Id == id);
 
-  public string AddFolder(string name = "New Folder") {
-    var folder = new SiteFolder { Name = name };
+  public string AddFolder(string name = "New Folder", IEnumerable<CollectionItem>? items = null) {
+    var folder = new PageFolder { Name = name[..Math.Min(100, name.Length)], Items = [.. (items ?? []).Select(item => item.Id)] };
     Change(() => kept.Folders.Insert(0, folder));
     return folder.Id;
   }
 
-  private void Change(string id, Action<SiteFolder> edit) { if (kept.Folders.FirstOrDefault(folder => folder.Id == id) is { } folder) Change(() => edit(folder)); }
+  private void Change(string id, Action<PageFolder> edit) { if (Folder(id) is { } folder) Change(() => edit(folder)); }
   public void Rename(string id, string name) { name = name.Trim(); if (name != "") Change(id, folder => folder.Name = name[..Math.Min(100, name.Length)]); }
   public void SetOpen(string id, bool isOpen) => Change(id, folder => folder.IsOpen = isOpen);
 
-  /// Its sites stay, without a folder.
-  public void DeleteFolder(string id) => Change(id, folder => { kept.Sites.AddRange(folder.Sites); kept.Folders.Remove(folder); });
+  /// Its pages stay, also in their other folders. Returns what puts it back.
+  public Action DeleteFolder(string id) {
+    if (Folder(id) is not { } old) return () => { };
+    var index = kept.Folders.IndexOf(old);
+    Change(() => kept.Folders.Remove(old));
+    return () => { if (Folder(id) == null) Change(() => kept.Folders.Insert(Math.Min(index, kept.Folders.Count), old)); };
+  }
 
-  /// Also adds a site that is new. It is in one folder at most.
-  public void Move(string site, string? id) => Change(() => {
-    foreach (var folder in kept.Folders) folder.Sites.Remove(site);
-    kept.Sites.RemoveAll(s => s == site);
-    if (kept.Folders.FirstOrDefault(folder => folder.Id == id) is { } to) { to.Sites.Add(site); to.IsOpen = true; } else kept.Sites.Add(site);
-  });
+  /// Their other folders stay as they are.
+  public void Put(IEnumerable<CollectionItem> items, string id) { var ids = items.Select(item => item.Id).ToList(); Change(id, folder => folder.Items.UnionWith(ids)); }
+
+  /// Only out of this folder. Returns what puts them back.
+  public Action Take(IEnumerable<CollectionItem> items, string id) {
+    var gone = items.Select(item => item.Id).Where(item => Folder(id)?.Items.Contains(item) == true).ToList();
+    Change(id, folder => folder.Items.ExceptWith(gone));
+    return () => Change(id, folder => folder.Items.UnionWith(gone));
+  }
+
+  /// Where a site begins.
+  public static Uri? Home(string site) => Uri.TryCreate(site == "youtube.com" ? "https://www.youtube.com/" : $"https://{site}/", UriKind.Absolute, out var url) ? url : null;
 
   // MARK: Links
 
@@ -155,22 +189,33 @@ sealed class Collections {
       if (name != null) link.File = name;
       else if (known?.Video == null) link.File = Loose(url, link.Title)?.Video?.FileName ?? link.File; // Its video may have been saved before the link
       if (!kept.Links.Contains(link)) kept.Links.Add(link);
+      // A file that had its own card until now brings its folders along.
+      if (link.File != null && Items.FirstOrDefault(item => item.Link == null && item.Site == link.Site && string.Equals(item.Video?.FileName, link.File, StringComparison.OrdinalIgnoreCase)) is { } own)
+        foreach (var folder in kept.Folders) if (folder.Items.Remove(own.Id)) folder.Items.Add(link.Id);
     });
     return link;
   }
 
-  /// Removes them, with their files. Returns what puts them back.
+  /// Removes them from everywhere, with their files. Returns what puts them back, also in their folders.
   public Action Delete(IReadOnlyCollection<CollectionItem> gone) {
     foreach (var item in gone) if (item.Link != null) OnDelete?.Invoke(item.Link.Id);
     var back = PutInTrash(gone.Select(item => item.Video).OfType<SavedVideo>());
     var links = gone.Select(item => item.Link).OfType<SavedLink>().ToList();
-    Change(() => kept.Links.RemoveAll(links.Contains));
+    var places = gone.Select(item => (Item: item, Folders: FoldersOf(item).ToList())).ToList();
+    Change(() => {
+      kept.Links.RemoveAll(links.Contains);
+      foreach (var folder in kept.Folders) folder.Items.ExceptWith(gone.Select(item => item.Id));
+    });
     return () => {
       var names = back();
       Change(() => {
         foreach (var link in links.Where(link => !kept.Links.Contains(link))) {
           if (link.File != null) link.File = names.GetValueOrDefault(link.Site + "/" + link.File) ?? link.File;
           kept.Links.Add(link);
+        }
+        foreach (var (item, folders) in places) {
+          var id = item.Link == null && names.GetValueOrDefault(item.Id) is { } name ? item.Site + "/" + name : item.Id;
+          foreach (var folder in folders) folder.Items.Add(id);
         }
       });
     };
@@ -198,10 +243,10 @@ sealed class Collections {
 
   /// Everything of one site, and the site itself.
   public Action DeleteSite(string site) {
-    var folder = FolderOf(site)?.Id;
+    var wasKept = kept.Sites.Contains(site);
     var back = Delete([.. Of(site)]);
-    Change(() => { kept.Sites.RemoveAll(s => s == site); foreach (var one in kept.Folders) one.Sites.Remove(site); });
-    return () => { back(); Move(site, folder); };
+    Change(() => kept.Sites.RemoveAll(s => s == site));
+    return () => { back(); if (wasKept) Change(() => kept.Sites.Add(site)); };
   }
 
   // MARK: Downloads

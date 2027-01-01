@@ -215,15 +215,14 @@ sealed class VideoPanel : Floater {
 /// <summary>A whole row to click.</summary>
 sealed class PanelRow : Plate {
   private readonly TextBlock name = Look.Text();
-  private readonly Viewbox? icon;
+  private Viewbox? icon;
+  private readonly Grid place = new() { Width = 20, Margin = new(Look.Gap, 0, Look.Gap, 0) };
   public bool IsBest { get; init; }
 
   public PanelRow(string text, string? icon = null, string tag = "", string detail = "", string keys = "", Action? run = null) {
     (Height, TakesKeys, HorizontalContentAlignment) = (Look.Control, true, HorizontalAlignment.Stretch);
     var row = new DockPanel { LastChildFill = false };
-    this.icon = icon == null ? null : Icons.Make(icon, 16);
-    var place = new Grid { Width = 20, Margin = new(Look.Gap, 0, Look.Gap, 0) };
-    if (this.icon != null) place.Children.Add(this.icon);
+    SetIcon(icon);
     var right = Look.Text(keys != "" ? keys : detail, 12, "dim");
     right.Margin = new(Look.Gap, 0, Look.Gap, 0);
     DockPanel.SetDock(right, Dock.Right);
@@ -237,6 +236,12 @@ sealed class PanelRow : Plate {
   }
 
   public void Set(string text) { if (name.Text != text) { name.Text = text; System.Windows.Automation.AutomationProperties.SetName(this, text); } }
+
+  public void SetIcon(string? name, bool filled = false) {
+    icon = name == null ? null : Icons.Make(name, 16, filled: filled, weight: filled ? 0 : 2);
+    place.Children.Clear();
+    if (icon != null) place.Children.Add(icon);
+  }
 
   protected override void Show() {
     base.Show();

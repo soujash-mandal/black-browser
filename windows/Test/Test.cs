@@ -186,7 +186,9 @@ static partial class Test {
     await Task.Delay(1000); string copied; try { copied = Clipboard.GetText(); } catch (Exception error) { copied = error.Message; }
     Check("copies for AI", copied.Contains("Page: Home page") && copied.Contains("[Second page"), copied + " / " + Note);
     await Keys(Control, (byte)'D');
-    Check("saves the page", await Until(() => Collections.Shared.Items.Any(item => item.Title == "Home page")) && Note.StartsWith("Saved to"), Note);
+    Check("saves the page", await Until(() => Collections.Shared.Items.Any(item => item.Title == "Home page")) && await Until(() => B.Picker.IsOpen && B.Picker.Field.IsKeyboardFocused), Keyboard.FocusedElement);
+    await Write("Music"); await Keys(Enter); await Write("Movies"); await Keys(Enter); await Task.Delay(300); await Shot("folders"); Check("in two folders", Collections.Shared.FoldersOf(Collections.Shared.Items[0]).Count() == 2);
+    await Click(On(B.Picker.Rows[0].Row)); Check("out of one again", await Until(() => Collections.Shared.FoldersOf(Collections.Shared.Items[0]).Count() == 1) && B.Picker.IsOpen); await Keys(Escape); Check("Esc closes it", await Until(() => !B.Picker.IsOpen && B.IsActive));
     await Shot("saved");
     await Keys(Control, (byte)'L'); Check("Ctrl+L from the page", B.Row.Field.IsFocused);
     await Write("sec"); await Shot("suggestions"); Check("suggests", ((SuggestionList)Get(B, "suggestions")!).IsVisible); await Keys(Escape); await Keys(Escape);
