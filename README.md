@@ -34,6 +34,7 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | Cmd+J | Collections |
 | Cmd+D | Save the page to Collections and choose its folders |
 | Cmd+Shift+D | Bookmark the page, or remove its bookmark |
+| Cmd+Shift+B | Hide or show the bookmarks bar |
 | Cmd+, | Settings |
 | Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
@@ -101,7 +102,7 @@ Save only videos that you have the right to save.
 
 ## Bookmarks
 
-Click the star at the right of the address to keep a page in the bar below it. Click the star again to remove it. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark.
+Click the star at the right of the address to keep a page in the bar below it. Click the star again to remove it. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark. **Cmd+Shift+B** hides it in every window, and shows it again.
 
 Drag a bookmark to put it somewhere else in the bar. Click it to open the page, or Cmd+click to open it in a new tab. Right-click it to rename or remove it. With many bookmarks the names get shorter, and those that don't fit are behind the arrows at the end. The list is kept in a file on this Mac.
 
@@ -110,7 +111,7 @@ Drag a bookmark to put it somewhere else in the bar. Click it to open the page, 
 Collections have the pages you saved, by site and in your own folders, with the videos you downloaded. **Cmd+J**, or **Collections** in the menu with three dots, shows them in a tab of their own, at `simple-browser://collections`.
 
 - **Save a page:** click the plus in a circle at the right of the address, or press Cmd+D. The page is saved, and you can tick the folders it belongs in or type the name of a new one. If you pick none, it is still saved under its site. The plus is a check mark for a saved page: click that to change its folders or remove it. A video that you download is saved with its page.
-- **Go to a site's collection:** the button with the stack at the right end of the address bar, on a site that has one. Anywhere else it opens Collections.
+- **Go to a site's collection:** the button with the stack beside the menu, on a site that has one. Anywhere else it opens Collections.
 - **Folders:** a page can be in many folders, and a folder can have pages from many sites. So one video can be in both Music and Movies, and another from the same site only in Education. **Folders** in a card's menu changes them later. Drag a site onto a folder, or use **Add to Folder** in its menu, to add all you saved from it so far. **Add Site** in a folder's menu saves an address there.
 - **Removing:** in a folder, **Remove from** or the Delete key takes a page out of that folder only. **Delete** in its menu removes it everywhere. Deleting a folder keeps its pages. Folders only sort: a video is one file, however many folders it is in.
 - **Cards:** click one to play its video, or to open the page in a new tab if there is no video. **Open in New Tab**, or Cmd+click, always opens the page. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.

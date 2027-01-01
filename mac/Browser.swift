@@ -171,14 +171,16 @@ final class BrowserWindow: NSWindow {
     return accessory
   }
 
-  /// Without bookmarks there is no bar.
+  /// Without bookmarks there is no bar, and Cmd+Shift+B hides it too.
   private func showBookmarks() {
     let all = Bookmarks.shared.all
+    let hides = all.isEmpty || Bookmarks.hidesBar
+    if hides { bookmarks.drop() }
     bookmarks.show(all)
-    row.under.isHidden = !all.isEmpty
-    guard bookmarksPlace.isHidden != all.isEmpty else { return }
+    row.under.isHidden = !hides
+    guard bookmarksPlace.isHidden != hides else { return }
     let frame = window.frame
-    bookmarksPlace.isHidden = all.isEmpty
+    bookmarksPlace.isHidden = hides
     if !window.styleMask.contains(.fullScreen), window.frame != frame { window.setFrame(frame, display: true) } // The page makes room, not the window
     fitBars()
   }
@@ -208,6 +210,7 @@ final class BrowserWindow: NSWindow {
   private func makeConfiguration() -> WKWebViewConfiguration {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = Browser.dataStore
+    configuration.applicationNameForUserAgent = UserAgent.name
     configuration.setURLSchemeHandler(OwnPageLoader.shared, forURLScheme: OwnPage.scheme)
     return configuration
   }
@@ -778,6 +781,7 @@ final class BrowserWindow: NSWindow {
     case #selector(copyForAI): hasSite
     case #selector(savePage): webPage != nil
     case #selector(toggleBookmark): showBookmarkState(item)
+    case #selector(toggleBookmarksBar): showBarState(item)
     case #selector(zoomIn): canZoom(1)
     case #selector(zoomOut): canZoom(-1)
     case #selector(resetZoom): hasZoom && zoom != 1
@@ -796,6 +800,11 @@ final class BrowserWindow: NSWindow {
   private func showBookmarkState(_ item: NSMenuItem) -> Bool {
     item.title = webPage.flatMap(Bookmarks.shared.bookmark) == nil ? "Bookmark This Page" : "Remove Bookmark"
     return webPage != nil
+  }
+
+  private func showBarState(_ item: NSMenuItem) -> Bool {
+    item.title = Bookmarks.hidesBar ? "Show Bookmarks Bar" : "Hide Bookmarks Bar"
+    return true
   }
 
   private func showAdState(_ item: NSMenuItem) -> Bool {
