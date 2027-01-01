@@ -484,7 +484,12 @@ sealed class Browser : Window {
       var x = isLeft ? -12 * scale : target.Width - size.Width + 12 * scale;
       return [new(new(x, target.Height + (Look.Gap - 4) * scale), PopupPrimaryAxis.Horizontal), new(new(x, -size.Height + 12 * scale), PopupPrimaryAxis.Horizontal)];
     };
-    menu.Closed += (_, _) => menuClosed = Environment.TickCount64;
+    var hadPage = Active.Page?.IsKeyboardFocusWithin == true;
+    if (hadPage) { FocusManager.SetFocusedElement(this, this); Keyboard.Focus(this); } // Or the arrow keys would go to the page
+    menu.Closed += (_, _) => {
+      menuClosed = Environment.TickCount64;
+      if (hadPage) Dispatcher.BeginInvoke(() => { if (IsActive && !IsClosed && !IsEditing && Keyboard.FocusedElement is null or Browser) FocusPage(); });
+    };
     menu.IsOpen = true;
   }
   private long menuClosed;
