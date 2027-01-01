@@ -433,7 +433,7 @@ final class AddressRow: BarView {
   private var wanted: [IconButton] = [] // Those that the page has a use for
   let field = BarView(Style.field)
   private let under = BarView(Style.under)
-  let icon: NSImageView = FieldIcon() // The site's, at the start of the field
+  let icon: NSImageView = FieldIcon() // The site's or the search engine's, at the start of the field
 
   init(_ browser: Browser) {
     back = IconButton("chevron.left", "Back", browser, #selector(Browser.goBack(_:)))
@@ -446,7 +446,7 @@ final class AddressRow: BarView {
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
-    address.placeholderAttributedString = Style.hint("Search or enter a web address")
+    address.placeholderAttributedString = Style.hint("Search with DuckDuckGo or enter an address")
     address.setAccessibilityLabel("Search or web address")
     address.font = .systemFont(ofSize: 13)
     address.textColor = Style.text

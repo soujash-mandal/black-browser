@@ -7,7 +7,7 @@ app="$new/Contents"
 rm -rf build/new
 mkdir -p "$app/MacOS" "$app/Resources"
 cp Info.plist "$app/"
-cp describe.js media.js youtube.js AppIcon.icns "$app/Resources/"
+cp describe.js media.js youtube.js duckduckgo.png AppIcon.icns "$app/Resources/"
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" -o "$app/MacOS/Simple Browser" *.swift
 codesign --force --sign - "$new"
 rm -rf "build/Simple Browser.app" # A copy that is running keeps working

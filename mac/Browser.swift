@@ -443,17 +443,17 @@ final class BrowserWindow: NSWindow {
 
   // MARK: Addresses
 
-  /// The icon at the start of the address field belongs to the address that is in it. An empty field has none.
+  /// The icon at the start of the address field belongs to the address that is in it. An empty field and a search have the search engine's logo.
   func showIcon() {
     let shown = row.address.currentEditor()?.string ?? row.address.stringValue
     if let url = active.page.url, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
       row.icon.image = icon
-    } else if shown.isEmpty {
-      row.icon.image = nil
     } else {
       let url = typedURL(shown)
-      row.icon.image = OwnPage(url)?.icon ?? SiteIcon.known(for: url)
+      let isSearch = url?.absoluteString.hasPrefix(Browser.searchEngine) ?? true
+      row.icon.image = OwnPage(url)?.icon ?? (isSearch ? Browser.searchLogo : SiteIcon.known(for: url))
     }
+    row.icon.toolTip = row.icon.image === Browser.searchLogo ? "Searches with DuckDuckGo" : nil
   }
 
   /// What the address field stands for: an address, or else a search. Nothing if it is empty.
@@ -490,6 +490,13 @@ final class BrowserWindow: NSWindow {
   }
 
   private static let searchEngine = "https://duckduckgo.com/?q=" // The text goes at the end
+
+  /// Comes with the app, so it is there at once and no site is asked for it.
+  static let searchLogo: NSImage? = {
+    let image = Bundle.main.url(forResource: "duckduckgo", withExtension: "png").flatMap(NSImage.init)
+    image?.size = NSSize(width: 16, height: 16)
+    return image
+  }()
 
   static func search(for text: String) -> URL? {
     let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~") // All else is encoded, also + and &

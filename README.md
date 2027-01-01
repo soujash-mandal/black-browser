@@ -14,7 +14,7 @@ mac/build.sh
 open "mac/build/Simple Browser.app"
 ```
 
-It starts empty. Type a web address, such as `example.com`, or words to search for with [DuckDuckGo](https://duckduckgo.com), and press Return. There is no home page. A speaker on a tab shows that it is playing sound.
+It starts empty. Type a web address, such as `example.com`, or words to search for with [DuckDuckGo](https://duckduckgo.com), and press Return. Its logo shows in the address bar when what you type is a search. There is no home page. A speaker on a tab shows that it is playing sound.
 
 | Shortcut | Action |
 | --- | --- |
