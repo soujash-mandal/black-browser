@@ -172,11 +172,11 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
       if let place = path(of: selected) { grid.selectItems(at: [place], scrollPosition: []) }
     }
     empty.isHidden = !new.allSatisfy(\.items.isEmpty)
-    let how = "Open a page there and click the bookmark at the top, or press ⌘D."
+    let how = "Open a page there and click the plus in the address bar, or press ⌘D."
     empty.stringValue = if let folder, new.isEmpty { "“\(folder.name)” has no sites yet. Drag a site onto it, or choose Add Site in its menu." }
       else if new.count == 1 { "Nothing saved from \(new[0].site) yet. \(how)" }
       else if folder != nil { "Nothing saved from these sites yet. \(how)" }
-      else { "Your saved links will be here, sorted by site. To save a page, click the bookmark at the top, or press ⌘D." }
+      else { "Your saved links will be here, sorted by site. To save a page, click the plus in the address bar, or press ⌘D." }
     needsLayout = true
   }
 

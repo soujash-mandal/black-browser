@@ -573,7 +573,7 @@ final class AddressRow: BarView {
     menuButton = MenuButton(browser, #selector(Browser.openMenu(_:)))
     video = OpenerButton("play.rectangle", "Video Tools", browser, #selector(Browser.openVideoPanel(_:)))
     download = DownloadButton(browser, #selector(Browser.openDownload(_:)))
-    save = IconButton("bookmark", "Save to Collection (⌘D)", browser, #selector(Browser.savePage(_:)))
+    save = IconButton("plus.circle", "Save to Collection (⌘D)", browser, #selector(Browser.savePage(_:)))
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
@@ -607,7 +607,7 @@ final class AddressRow: BarView {
     let label = isSaved ? "Saved to Collection (⌘D)" : "Save to Collection (⌘D)"
     if self.save.toolTip != label {
       self.save.toolTip = label
-      self.save.image = NSImage(systemSymbolName: isSaved ? "bookmark.fill" : "bookmark", accessibilityDescription: label)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+      self.save.image = NSImage(systemSymbolName: isSaved ? "checkmark.circle.fill" : "plus.circle", accessibilityDescription: label)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
       self.save.setAccessibilityLabel(label)
     }
     if let collection { self.collection.toolTip = "Go to \(collection) in Collections" }

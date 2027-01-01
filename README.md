@@ -101,7 +101,7 @@ Save only videos that you have the right to save.
 
 A collection has the links you saved from one site, with the videos you downloaded there. **Cmd+J**, or **Collections** in the menu with three dots, shows them in a tab of their own, at `simple-browser://collections`.
 
-- **Save a page:** click the bookmark at the right of the address, or press Cmd+D. The bookmark is filled when the page is saved. A video that you download is saved with its page.
+- **Save a page:** click the plus in a circle at the right of the address, or press Cmd+D. It turns into a check mark when the page is saved. A video that you download is saved with its page.
 - **Go to a site's collection:** the button with the stack shows on every site that has one.
 - **Folders:** The button at the top of the list makes one. Drag a site onto it, or use **Move to Folder** in the site's menu. **Add Site** in a folder's menu adds a site before you save anything from it. Folders only sort the list: no file is moved.
 - **Cards:** click one to play its video, or to open the page in a new tab if there is no video. **Open in New Tab**, or Cmd+click, always opens the page. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.
