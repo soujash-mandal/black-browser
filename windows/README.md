@@ -1,0 +1,48 @@
+# Simple Browser for Windows
+
+The same browser as in [`mac`](../mac), for Windows 10 and 11 (64-bit). It is a native app in C# that uses Microsoft Edge WebView2, the web engine that is part of Windows.
+
+```powershell
+winget install Microsoft.DotNet.SDK.10
+windows\build.ps1
+& "windows\build\Simple Browser.exe"
+```
+
+The app is one file and needs no setup. Windows may warn about an unknown publisher the first time, as the file is not signed: choose **More info**, then **Run anyway**.
+
+If the app is open while you build, it offers the new version in the menu with three dots.
+
+## Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+T, Ctrl+N | New tab, new window |
+| Ctrl+W | Close the tab |
+| Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
+| Ctrl+1 to Ctrl+8 | Go to that tab, Ctrl+9 to the last one |
+| Ctrl+L | Address bar |
+| Ctrl+Enter in the address bar | Open or search in a new tab |
+| Ctrl+R | Reload |
+| Alt+Left and Alt+Right | Back and forward |
+| Ctrl+H | History |
+| Ctrl+J | Collections |
+| Ctrl+D | Save the page to its collection |
+| Ctrl+, | Settings |
+| Ctrl+Plus, Ctrl+Minus and Ctrl+0 | Make the page larger, smaller or its actual size |
+| Ctrl+Shift+C | Copy the page for an AI chat |
+| F11 | Full screen |
+| Alt+> and Alt+< | Video faster or slower |
+| Alt+0 | Normal speed |
+| Alt+P | Float the video on top, or put it back |
+| Alt+D | Show the qualities to download |
+
+## What differs from the Mac app
+
+- Saving videos needs yt-dlp and ffmpeg: `winget install yt-dlp.yt-dlp; winget install Gyan.FFmpeg`
+- Downloads are in `Videos\Simple Browser`. Everything else the app keeps is in `%LOCALAPPDATA%\Simple Browser`. Deleted videos go to the Recycle Bin.
+- After an update, tabs open again, but without the pages to go back to.
+
+## The code
+
+`Core` has what needs no window: addresses, history, collections, the lists against ads. `App` has the windows and tabs. `Pages` has the app's own pages (history, collections, settings and the player). `Scripts/page.js` runs in web pages. `describe.js` and `youtube.js` come from `mac`, so both apps describe pages and block ads in the same way.
+The symbols are from [Lucide](https://lucide.dev), see `Pages/licence.txt`.

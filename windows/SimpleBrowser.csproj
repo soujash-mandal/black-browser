@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>Simple Browser</AssemblyName>
+    <RootNamespace>SimpleBrowser</RootNamespace>
+    <Product>Simple Browser</Product>
+    <Description>Simple Browser</Description>
+    <Company>Simple Browser</Company>
+    <!-- Goes up with every new build that is put to use, together with the Mac's. -->
+    <Version>0.1.28</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Everything the app needs is in it, so nothing has to be installed first. -->
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DefaultItemExcludes>$(DefaultItemExcludes);build/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Resource Include="AppIcon.ico" />
+    <EmbeddedResource Include="Pages/*" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Scripts/*" LogicalName="%(Filename)%(Extension)" />
+    <!-- The same as in the Mac app. -->
+    <EmbeddedResource Include="../mac/describe.js" LogicalName="describe.js" />
+    <EmbeddedResource Include="../mac/youtube.js" LogicalName="youtube.js" />
+  </ItemGroup>
+</Project>
