@@ -181,6 +181,12 @@ import AppKit
     let zoomInToo = item("Zoom In", #selector(Browser.zoomIn(_:)), "=") // The same key without Shift
     zoomInToo.isHidden = true
     zoomInToo.allowsKeyEquivalentWhenHidden = true
+    let tabArrows = [("Next Tab", #selector(Browser.nextTab(_:)), NSRightArrowFunctionKey), ("Previous Tab", #selector(Browser.previousTab(_:)), NSLeftArrowFunctionKey)].map { title, action, arrow in
+      let key = item(title, action, String(UnicodeScalar(arrow)!), [.command, .option])
+      key.isHidden = true
+      key.allowsKeyEquivalentWhenHidden = true
+      return key
+    }
     let tabKeys = (1...9).map { number in // Hidden, as nine more items would only fill the menu
       let key = item("Tab \(number)", #selector(Browser.selectTabByNumber(_:)), String(number))
       key.tag = number
@@ -246,7 +252,7 @@ import AppKit
         .separator(),
         item("Next Tab", #selector(Browser.nextTab(_:)), "\t", .control),
         item("Previous Tab", #selector(Browser.previousTab(_:)), "\t", [.control, .shift]),
-      ] + tabKeys),
+      ] + tabArrows + tabKeys),
     ]
     let main = NSMenu()
     for (title, items) in menus {

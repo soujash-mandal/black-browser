@@ -23,7 +23,7 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | Cmd+click or middle click | Open a link, or the video of a card, in a new tab behind this one |
 | Cmd+Shift+click | The same, and go to the new tab |
 | Cmd+W | Close tab |
-| Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
+| Cmd+Option+Right and Cmd+Option+Left, or Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
 | Cmd+1 to Cmd+8 | Go to that tab, Cmd+9 to the last one |
 | Cmd+Shift+H | Home |
 | Cmd+L | Address bar |
@@ -111,6 +111,7 @@ Drag a bookmark to put it somewhere else in the bar. Click it to open the page, 
 Collections have the pages you saved, by site and in your own folders, with the videos you downloaded. **Cmd+J**, or **Collections** in the menu with three dots, shows them in a tab of their own, at `simple-browser://collections`.
 
 - **Save a page:** click the plus in a circle at the right of the address, or press Cmd+D. The page is saved, and you can tick the folders it belongs in or type the name of a new one. If you pick none, it is still saved under its site. The plus is a check mark for a saved page: click that to change its folders or remove it. A video that you download is saved with its page.
+- **All Sites:** the list of your sites starts out hidden. Click **All Sites** to show or hide it. It is hidden again in each new Collections tab.
 - **Go to a site's collection:** the button with the stack beside the menu, on a site that has one. Anywhere else it opens Collections.
 - **Folders:** a page can be in many folders, and a folder can have pages from many sites. So one video can be in both Music and Movies, and another from the same site only in Education. **Folders** in a card's menu changes them later. Drag a site onto a folder, or use **Add to Folder** in its menu, to add all you saved from it so far. **Add Site** in a folder's menu saves an address there.
 - **Removing:** in a folder, **Remove from** or the Delete key takes a page out of that folder only. **Delete** in its menu removes it everywhere. Deleting a folder keeps its pages. Folders only sort: a video is one file, however many folders it is in.

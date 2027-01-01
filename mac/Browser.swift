@@ -69,13 +69,15 @@ private final class PageView: WKWebView, Painted {
   }
 }
 
-/// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab and Cmd+1 to Cmd+9 before the page, which could keep them.
+/// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab, Cmd+Option+Left and Right, and Cmd+1 to Cmd+9 before the page, which could keep them.
 final class BrowserWindow: NSWindow {
   private static let digits: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25, 83, 84, 85, 86, 87, 88, 89, 91, 92] // 1 to 9, also on the number pad
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    let isTabNumber = BrowserWindow.digits.contains(event.keyCode) && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
-    if event.keyCode == 48 || isTabNumber, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+    let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    let isTabNumber = BrowserWindow.digits.contains(event.keyCode) && modifiers == .command
+    let isTabArrow = [123, 124].contains(event.keyCode) && modifiers == [.command, .option]
+    if event.keyCode == 48 || isTabNumber || isTabArrow, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)
   }
 }
@@ -252,6 +254,7 @@ final class BrowserWindow: NSWindow {
     active = tab
     suggestions.hide()
     row.address.abortEditing()
+    window.makeFirstResponder(nil) // Or macOS gives the keys of a view that gets hidden to the address, with the old tab's address in it
     let saved = tab.saved
     if let saved { load(saved) }
     update()
