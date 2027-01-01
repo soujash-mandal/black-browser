@@ -82,7 +82,7 @@ sealed class DownloadButton : IconButton {
 
 /// <summary>One tab in the strip.</summary>
 sealed class TabView : Panel {
-  private readonly Border back = new() { CornerRadius = new(Look.Radius, Look.Radius, 0, 0) };
+  private readonly Path back = new Path().With(Shape.FillProperty, "front"); // Behind the selected tab
   private readonly TextBlock title = Look.Text("New Tab", 12);
   private readonly ContentControl icon = new() { Focusable = false, IsHitTestVisible = false };
   private readonly Viewbox sound = Icons.Make("sound", 15, filled: false);
@@ -97,10 +97,9 @@ sealed class TabView : Panel {
 
   public TabView() {
     close = new("close", "Close Tab", () => OnClose(), 13) { Width = 30, Height = 30, Around = new(5), Corner = new(6) };
-    foreach (UIElement part in (UIElement[])[back, glow, icon, title, sound, line, close]) Children.Add(part);
+    foreach (UIElement part in (UIElement[])[new Canvas { Children = { back }, IsHitTestVisible = false }, glow, icon, title, sound, line, close]) Children.Add(part);
     sound.Visibility = Visibility.Collapsed;
     Background = Brushes.Transparent;
-    ClipToBounds = true;
     WindowChrome.SetIsHitTestVisibleInChrome(this, true);
     ToolTipService.SetInitialShowDelay(this, 700);
     ShowState();
@@ -113,7 +112,7 @@ sealed class TabView : Panel {
     close.Color = isLit ? "text" : "dim";
     close.Visibility = isLit ? Visibility.Visible : Visibility.Hidden;
     glow.Visibility = IsMouseOver && !isSelected ? Visibility.Visible : Visibility.Hidden;
-    if (isSelected) back.With(Border.BackgroundProperty, "front"); else back.ClearValue(Border.BackgroundProperty);
+    back.Visibility = isSelected ? Visibility.Visible : Visibility.Hidden;
     InvalidateArrange();
   }
 
@@ -144,7 +143,8 @@ sealed class TabView : Panel {
 
   protected override Size ArrangeOverride(Size size) {
     var middle = (Look.StripHeight - Look.Gap) / 2 + Look.Gap / 4; // In line with the window's buttons
-    back.Arrange(new(size));
+    Children[0].Arrange(new(size));
+    if (outline != size) { outline = size; back.Data = Outline(size); }
     glow.Arrange(new(2, middle - Look.Control / 2, Math.Max(0, size.Width - 4), Look.Control));
     close.Arrange(new(Math.Max(0, size.Width - 31), middle - 15, 30, 30));
     var left = Look.Gap + 16 + Look.Gap;
@@ -161,6 +161,27 @@ sealed class TabView : Panel {
     title.Arrange(new(left, middle - title.DesiredSize.Height / 2, Math.Max(0, right - left), title.DesiredSize.Height));
     line.Arrange(new(Math.Max(0, size.Width - 1), middle - 8, 1, 16));
     return size;
+  }
+
+  private Size outline;
+
+  /// Round at the top. At the bottom it curves outwards, past its own sides, so it flows into the address row.
+  private static Geometry Outline(Size size) {
+    var (right, end, round) = (size.Width, size.Height, Math.Max(0, Math.Min(Look.Radius, Math.Min(size.Width, size.Height) / 2)));
+    var shape = new StreamGeometry();
+    using (var pen = shape.Open()) {
+      void Curve(double x, double y, bool isOut) => pen.ArcTo(new(x, y), new(round, round), 0, false, isOut ? SweepDirection.Counterclockwise : SweepDirection.Clockwise, true, true);
+      pen.BeginFigure(new(-round, end), true, true);
+      Curve(0, end - round, true);
+      pen.LineTo(new(0, round), true, true);
+      Curve(round, 0, false);
+      pen.LineTo(new(right - round, 0), true, true);
+      Curve(right, round, false);
+      pen.LineTo(new(right, end - round), true, true);
+      Curve(right + round, end, true);
+    }
+    shape.Freeze();
+    return shape;
   }
 
   private TabStrip? Strip => VisualParent as TabStrip;
@@ -333,9 +354,9 @@ sealed class TabStrip : Panel {
   }
 }
 
-/// <summary>Back, forward, reload, the address, what can be done with the page, and the menu.</summary>
+/// <summary>Back, forward, reload, home, the address, what can be done with the page, and the menu.</summary>
 sealed class AddressRow : Panel {
-  public readonly IconButton Back, Forward, Video, Save, Collection, Star, Menu;
+  public readonly IconButton Back, Forward, Home, Video, Save, Collection, Star, Menu;
   public readonly ReloadButton Reload;
   public readonly DownloadButton Download;
   public readonly TextBox Field = new();
@@ -354,6 +375,7 @@ sealed class AddressRow : Panel {
     Back = new("back", "Back (Alt+Left)", browser.GoBack, 20);
     Forward = new("forward", "Forward (Alt+Right)", browser.GoForward, 20);
     Reload = new(browser.ReloadOrStop);
+    Home = new("home", "Home (Ctrl+Shift+H)", browser.GoHome, 17);
     Video = new("video", "Video Tools", browser.OpenVideoPanel, 18) { Color = "dim" };
     Download = new(() => browser.OpenDownload()) { Color = "dim" };
     Save = new("save", "Save to Collection (Ctrl+D)", browser.SavePage, 17) { Color = "dim" };
@@ -379,7 +401,7 @@ sealed class AddressRow : Panel {
     inside.MouseLeftButtonDown += (_, e) => { browser.FocusAddress(); e.Handled = true; };
     Box.With(Border.BackgroundProperty, "field").Child = inside;
     WindowChrome.SetIsHitTestVisibleInChrome(Box, true);
-    foreach (var part in (UIElement[])[Back, Forward, Reload, Box, Video, Download, Save, Collection, Star, Menu, under]) Children.Add(part); // The page's buttons lie on the field
+    foreach (var part in (UIElement[])[Back, Forward, Reload, Home, Box, Video, Download, Save, Collection, Star, Menu, under]) Children.Add(part); // The page's buttons lie on the field
     ShowSite();
   }
 
@@ -419,13 +441,13 @@ sealed class AddressRow : Panel {
     Want(Video, video);
     Want(Download, download);
     Want(Save, save);
-    Want(Collection, collection != null);
+    Want(Collection, true);
     Want(Star, save);
     Save.Label(isSaved ? "Saved to Collection (Ctrl+D)" : "Save to Collection (Ctrl+D)");
     Save.Set(isSaved ? "saved" : "save", filled: isSaved);
     Star.Label(isMarked ? "Remove Bookmark (Ctrl+Shift+D)" : "Bookmark This Page (Ctrl+Shift+D)");
     Star.Set("star", filled: isMarked);
-    if (collection != null) Collection.Label($"Go to {collection} in Collections");
+    Collection.Label(collection != null ? $"Go to {collection} in Collections" : "Collections (Ctrl+J)");
   }
 
   protected override Size MeasureOverride(Size room) {
@@ -437,7 +459,7 @@ sealed class AddressRow : Panel {
     Rect At(double x) => new(x, Look.Gap, Look.Control, Look.Control);
     under.Arrange(new(0, size.Height - 1, size.Width, 1));
     var x = Look.Gap;
-    foreach (var button in (IconButton[])[Back, Forward, Reload]) { button.Arrange(At(x)); x += Look.Control + Look.Tight; }
+    foreach (var button in (IconButton[])[Back, Forward, Reload, Home]) { button.Arrange(At(x)); x += Look.Control + Look.Tight; }
     x += Look.Gap - Look.Tight;
     var end = size.Width - Look.Control - Look.Gap;
     Menu.Arrange(At(end));
@@ -445,8 +467,8 @@ sealed class AddressRow : Panel {
     var right = end;
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
     var count = Math.Max(0, (int)((end - x - 160) / Look.Control));
-    var shown = ((IconButton[])[Download, Save, Star, Video, Collection]).Where(wanted.Contains).Take(count).ToHashSet();
-    foreach (var button in (IconButton[])[Star, Collection, Save, Download, Video]) {
+    var shown = ((IconButton[])[Collection, Download, Save, Star, Video]).Where(wanted.Contains).Take(count).ToHashSet();
+    foreach (var button in (IconButton[])[Collection, Star, Save, Download, Video]) { // The one that is always there stays in its place
       if (!shown.Contains(button)) { button.Arrange(new(0, -100, 0, 0)); continue; } // Out of sight
       button.Arrange(At(right - Look.Control));
       right -= Look.Control;
@@ -492,82 +514,5 @@ sealed class LogoView : Grid {
     draw.Completed += (_, _) => line.StrokeDashArray = null;
     line.StrokeDashOffset = length / line.StrokeThickness;
     line.BeginAnimation(Shape.StrokeDashOffsetProperty, draw);
-  }
-}
-
-/// <summary>The sites that were saved to last, below the logo of an empty tab.</summary>
-sealed class Shortcuts : Panel {
-  public const double Above = 28, Wide = 104, High = 76;
-  public const int Most = 6;
-  private List<(Uri Home, object Icon)> shown = [];
-  public Action<Uri, bool, bool> OnOpen { get; init; } = (_, _, _) => { }; // If it goes in a new tab, and if that comes in front
-  public bool IsEmpty => shown.Count == 0;
-
-  public Shortcuts() => Height = High;
-
-  public void Show(IEnumerable<(string Site, Uri Home)> sites) {
-    var all = sites.ToList();
-    var now = all.Select(one => (one.Home, SiteIcon.Or(one.Home))).ToList();
-    if (now.SequenceEqual(shown)) return;
-    shown = now;
-    Children.Clear();
-    for (var i = 0; i < all.Count; i++) { var home = all[i].Home; Children.Add(new SiteTile(all[i].Site, now[i].Item2, (isNew, isFront) => OnOpen(home, isNew, isFront))); }
-  }
-
-  protected override Size MeasureOverride(Size room) {
-    foreach (UIElement tile in Children) tile.Measure(new(Wide, High));
-    return new(0, High);
-  }
-
-  /// In a narrow window, only those that fit.
-  protected override Size ArrangeOverride(Size size) {
-    const double step = Wide + Look.Gap;
-    var count = Math.Min(Children.Count, Math.Max(1, (int)((size.Width - Look.Gap) / step)));
-    var start = (size.Width - count * step + Look.Gap) / 2;
-    for (var i = 0; i < Children.Count; i++) Children[i].Arrange(i < count ? new(Math.Round(start + i * step), 0, Wide, High) : new(0, -1000, Wide, High)); // Out of sight
-    return size;
-  }
-}
-
-/// <summary>A site's icon on a square, with its name below. It opens like a link.</summary>
-sealed class SiteTile : Grid {
-  private const double side = 44;
-  private readonly Border light = new() { CornerRadius = new(11) };
-  private readonly TextBlock name;
-  private readonly Action<bool, bool> run;
-
-  public SiteTile(string site, object icon, Action<bool, bool> run) {
-    this.run = run;
-    Background = Brushes.Transparent;
-    ToolTip = site;
-    System.Windows.Automation.AutomationProperties.SetName(this, "Open " + site);
-    name = Look.Text(site, 12, "dim");
-    (name.HorizontalAlignment, name.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Bottom);
-    FrameworkElement picture = icon is ImageSource image ? new Image { Source = image, Width = 22, Height = 22 } : Icons.Make((string)icon, 22, "dim");
-    RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
-    light.Child = picture;
-    Children.Add(new Border { Width = side, Height = side, CornerRadius = new(11), VerticalAlignment = VerticalAlignment.Top, Child = light }.With(Border.BackgroundProperty, "raised"));
-    Children.Add(name);
-  }
-
-  protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e) {
-    base.OnPropertyChanged(e);
-    if (e.Property != IsMouseOverProperty || name == null) return;
-    if (IsMouseOver) light.With(Border.BackgroundProperty, "buttonHover"); else light.ClearValue(Border.BackgroundProperty);
-    name.With(TextBlock.ForegroundProperty, IsMouseOver ? "text" : "dim");
-  }
-
-  protected override void OnMouseDown(MouseButtonEventArgs e) {
-    if (e.ChangedButton is not (MouseButton.Left or MouseButton.Middle)) return;
-    CaptureMouse();
-    e.Handled = true;
-  }
-
-  protected override void OnMouseUp(MouseButtonEventArgs e) {
-    if (!IsMouseCaptured || e.ChangedButton is not (MouseButton.Left or MouseButton.Middle)) return;
-    ReleaseMouseCapture();
-    e.Handled = true;
-    var held = Keyboard.Modifiers;
-    if (new Rect(RenderSize).Contains(e.GetPosition(this))) run(e.ChangedButton == MouseButton.Middle || held.HasFlag(ModifierKeys.Control), held.HasFlag(ModifierKeys.Shift));
   }
 }

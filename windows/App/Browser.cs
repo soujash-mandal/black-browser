@@ -18,8 +18,7 @@ sealed class Browser : Window {
   public readonly Grid Space = new() { ClipToBounds = true };
   private readonly DockPanel all = new();
   private readonly TextBlock message = Look.Text(size: 13, color: "dim");
-  private readonly LogoView logo; // In the middle of an empty tab
-  private readonly Shortcuts shortcuts; // Below it
+  public readonly HomeView Home; // In an empty tab
   private readonly List<Tab> tabs = [];
   private readonly VideoPanel panel;
   private readonly Toast toast;
@@ -60,12 +59,13 @@ sealed class Browser : Window {
       OnOpen = (bookmark, isNew, isFront) => { if (isNew) OpenTab(bookmark.Url, Active, isFront); else Open(bookmark.Url); },
       OnMove = Bookmarks.Shared.Move, OnMenu = (bookmark, view) => Open(Menus.ForBookmark(this, bookmark), view, new(0, 0, view.ActualWidth, view.ActualHeight), isLeft: true), OnMore = Open };
     ShowBookmarks();
-    logo = new(FocusAddress);
-    shortcuts = new() { OnOpen = (url, isNew, isFront) => { if (isNew) OpenTab(url, Active, isFront); else Open(url); }, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, LogoView.Side + Shortcuts.Above, 0, 0) };
+    Home = new(FocusAddress) {
+      OnOpen = (shortcut, isNew, isFront) => { if (isNew) OpenTab(shortcut.Url, Active, isFront); else Open(shortcut.Url); },
+      OnAdd = () => AskForShortcut(), OnMenu = (shortcut, view) => Open(Menus.ForShortcut(this, shortcut), view, new(0, 0, view.ActualWidth, view.ActualHeight), isLeft: view is SiteTile) };
     (message.TextWrapping, message.TextAlignment, message.Margin) = (TextWrapping.Wrap, TextAlignment.Center, new(24, 96, 24, 0));
     message.VerticalAlignment = VerticalAlignment.Top;
     Space.With(Panel.BackgroundProperty, "ground");
-    foreach (var part in (UIElement[])[logo, shortcuts, message, Pages]) Space.Children.Add(part);
+    foreach (var part in (UIElement[])[Home, message, Pages]) Space.Children.Add(part);
     DockPanel.SetDock(Strip, Dock.Top);
     DockPanel.SetDock(Row, Dock.Top);
     DockPanel.SetDock(Marks, Dock.Top);
@@ -79,6 +79,7 @@ sealed class Browser : Window {
     suggestions = new(this) { OnPick = visit => Open(visit.Url) };
     Collections.Shared.Changed += CollectionsChanged;
     Bookmarks.Shared.Changed += BookmarksChanged;
+    Bookmarks.Shortcuts.Changed += ShortcutsChanged;
     CardDownloads.Changed += ShowVideoTools;
     Settings.Shared.AdsChanged += AdsChanged;
     Settings.Shared.SearchChanged += SearchChanged;
@@ -123,7 +124,7 @@ sealed class Browser : Window {
       if (saved.Address != null) tab.Load(saved.Address);
     }
     Update();
-    if (tab.IsEmpty && tab.Error == "") { FocusAddress(); logo.Play(); } else FocusPage();
+    if (tab.IsEmpty && tab.Error == "") { FocusAddress(); Home.Logo.Play(); } else FocusPage();
   }
 
   private void FocusPage() {
@@ -176,9 +177,10 @@ sealed class Browser : Window {
 
   private void Step(int by) => Select(tabs[(tabs.IndexOf(Active) + by + tabs.Count) % tabs.Count]);
 
-  private bool HasPage => Active.Url != null || Active.Error != "";
+  private bool HasPage => !Active.IsEmpty || Active.Error != "";
   private bool HasSite => HasPage && Active.Own == null;
-  private bool CanReload => HasPage || Active.IsLoading || Active.Typed != "";
+  /// What the address field has while nobody types.
+  private string Shown => Active.Typed != "" ? Active.Typed : Active.IsEmpty ? "" : Active.Url?.AbsoluteUri ?? "";
 
   public void Update() {
     if (IsClosed || Active == null || toast == null) return;
@@ -193,30 +195,32 @@ sealed class Browser : Window {
       if (tab == Active) Title = title;
       if (tab.Page is not { } page) continue;
       var wasVisible = page.Visibility == Visibility.Visible;
-      page.Visibility = tab == Active && tab.Place != null && tab.Error == "" ? Visibility.Visible : Visibility.Hidden;
+      page.Visibility = tab == Active && tab.Place != null && !tab.IsEmpty && tab.Error == "" ? Visibility.Visible : Visibility.Hidden;
       if (!wasVisible && page.Visibility == Visibility.Visible) Dispatcher.BeginInvoke(() => { if (IsActive && tab == Active && !IsEditing) FocusPage(); }); // It could not take the keys before
     }
     message.Text = Active.Error;
-    logo.Visibility = Active.IsEmpty && Active.Error == "" ? Visibility.Visible : Visibility.Collapsed;
-    ShowShortcuts();
+    var wasHome = Home.Visibility == Visibility.Visible;
+    var isHome = Active.IsEmpty && Active.Error == "";
+    Home.Visibility = isHome ? Visibility.Visible : Visibility.Collapsed;
+    if (wasHome && !isHome && IsEditing && Row.Field.Text == "") { FocusManager.SetFocusedElement(this, null); FocusPage(); } // Back or Forward, and nothing was typed
+    if (!wasHome && isHome && Active.Own != null) Dispatcher.BeginInvoke(() => { if (IsActive && !IsClosed && Active.IsEmpty && !IsEditing) FocusAddress(); });
+    Home.Show(Bookmarks.Shortcuts.All);
     Row.Back.IsEnabled = Active.CanGoBack;
     Row.Forward.IsEnabled = Active.CanGoForward;
-    Row.Reload.IsEnabled = CanReload;
     Row.Reload.IsLoading = Active.IsLoading;
-    if (!IsEditing) Write(Active.Typed != "" ? Active.Typed : Active.Url?.AbsoluteUri ?? "");
+    if (!IsEditing) Write(Shown);
     ShowIcon();
     Marks.Show(Bookmarks.Shared.All); // An icon may have arrived
     ShowVideoTools();
   }
 
-  private void ShowShortcuts() {
-    shortcuts.Visibility = logo.Visibility;
-    if (logo.Visibility != Visibility.Visible) return;
-    shortcuts.Show(Collections.Shared.LatestSites(Shortcuts.Most));
-    logo.Margin = new(0, 0, 0, shortcuts.IsEmpty ? 0 : Shortcuts.Above + Shortcuts.High); // The two together are in the middle
-  }
-
   // MARK: The app's own pages
+
+  /// In the active tab, so Back leads to the page that was there.
+  public void GoHome() {
+    if (!Active.IsEmpty || Active.Error != "") Go(OwnPage.Url("home"));
+    FocusAddress();
+  }
 
   public void Show(string own) {
     if (tabs.FirstOrDefault(tab => tab.Own == own) is { } tab) { // In the tab that has it already
@@ -261,7 +265,7 @@ sealed class Browser : Window {
     _ = Pictures.Complete(link, Active);
   }
 
-  public void OpenSiteCollection() { if (WebPage is { } url) OpenCollection(VideoLibrary.Site(url)); }
+  public void OpenSiteCollection() { if (WebPage is { } url && VideoLibrary.Site(url) is var site && Collections.Shared.Has(site)) OpenCollection(site); else Show("collections"); }
 
   public void OpenCollection(string site) {
     Show("collections");
@@ -269,7 +273,6 @@ sealed class Browser : Window {
   }
 
   private void CollectionsChanged() {
-    ShowShortcuts();
     foreach (var tab in tabs) { tab.Download.ForgetLostFile(); FindPicture(tab); }
     ShowVideoTools();
   }
@@ -304,6 +307,29 @@ sealed class Browser : Window {
     if (Ask.Text(this, "Rename Bookmark", Address.Shorten(bookmark.Url.AbsoluteUri), bookmark.Title, "Rename") is { } title) Bookmarks.Shared.Rename(bookmark.Id, title);
   }
 
+  // MARK: Shortcuts on an empty tab
+
+  private void ShortcutsChanged() => Home.Show(Bookmarks.Shortcuts.All);
+
+  /// For a new one, or to change one. What was typed stays when it can't be used.
+  public void AskForShortcut(Bookmark? old = null) {
+    TextBox address = new() { Tag = "Address, such as example.com", Text = old?.Url.AbsoluteUri ?? "" }, name = new() { Tag = "Name (optional)", Text = old?.Title ?? "" };
+    for (var problem = ""; ;) {
+      if (!Ask.Yes(this, old == null ? "Add Shortcut" : "Edit Shortcut", problem, old == null ? "Add" : "Save", "Cancel", address, name)) return;
+      if (SaveShortcut(old, name.Text, address.Text) is not { } wrong) return;
+      problem = wrong;
+      (address, name) = (new() { Tag = address.Tag, Text = address.Text }, new() { Tag = name.Tag, Text = name.Text });
+    }
+  }
+
+  /// Returns what is wrong, if anything.
+  public static string? SaveShortcut(Bookmark? old, string title, string address) {
+    if (Address.Url(address.Trim()) is not { } url || !Address.IsWeb(url) || !(url.Host.Contains('.') || url.Host == "localhost")) return "That is not a web address.";
+    if (Bookmarks.Shortcuts.For(url) is { } other && other.Id != old?.Id) return $"You have that one already, as “{other.Title}”.";
+    if (old != null) Bookmarks.Shortcuts.Edit(old.Id, title.Trim(), url); else Bookmarks.Shortcuts.Add(url, title.Trim());
+    return null;
+  }
+
   // MARK: Addresses
 
   private bool IsEditing => Row.Field.IsFocused; // Also while another window is in use
@@ -327,7 +353,7 @@ sealed class Browser : Window {
   /// What the address field stands for: an address, or else a search. Nothing if it is empty.
   private Uri? TypedUrl(string text) => completion is { } known && known.Text == text.Trim() ? known.Url : Address.Typed(text);
 
-  public void Open(Uri url) { if (OwnPage.Name(url) is { } own) Show(own); else Go(url); }
+  public void Open(Uri url) { if (OwnPage.Name(url) is { } own and not "home") Show(own); else Go(url); }
 
   /// In the active tab.
   private void Go(Uri url) {
@@ -338,7 +364,7 @@ sealed class Browser : Window {
   }
 
   public void OpenInNewTab(Uri url) {
-    if (OwnPage.Name(url) == null && !Active.IsEmpty) NewTab(); // Those find a tab themselves
+    if (OwnPage.Name(url) is null or "home" && !Active.IsEmpty) NewTab(); // The others find a tab themselves
     Open(url);
   }
 
@@ -379,7 +405,7 @@ sealed class Browser : Window {
     switch (key) {
       case Key.Enter:
         if (TypedUrl(Row.Field.Text) is not { } url) return true;
-        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) { if (OwnPage.Name(url) == null) NewTab(); }
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) { if (OwnPage.Name(url) is null or "home") NewTab(); }
         Open(url);
         return true;
       case Key.Down or Key.Up:
@@ -393,7 +419,7 @@ sealed class Browser : Window {
       case Key.Escape: // First back to what was typed, then to the page's own address
         completion = null;
         if (suggestions.IsVisible) { suggestions.Hide(); Write(typing); Row.Field.CaretIndex = typing.Length; }
-        else { Write(Active.Typed != "" ? Active.Typed : Active.Url?.AbsoluteUri ?? ""); Row.Field.SelectAll(); }
+        else { Write(Shown); Row.Field.SelectAll(); }
         ShowIcon();
         return true;
       default: return false;
@@ -555,11 +581,12 @@ sealed class Browser : Window {
 
   public void ReloadPage() {
     if ((Active.Pending ?? Address.Url(Active.Typed)) is { } url) Active.Load(url); // Not the page before it
+    else if (Active.IsEmpty && Active.Error == "") { Active.Load(OwnPage.Url("home")); Home.Logo.Play(); }
     else if (Active.Own != null) Collections.Shared.Refresh();
     else Active.Reload();
   }
 
-  public void ReloadOrStop() { if (Active.IsLoading) Active.Stop(); else if (CanReload) ReloadPage(); }
+  public void ReloadOrStop() { if (Active.IsLoading) Active.Stop(); else ReloadPage(); }
 
   /// For a site that doesn't work without its ads.
   public void ToggleAds() {
@@ -666,8 +693,9 @@ sealed class Browser : Window {
       (control, Key.N) => () => App.Now.NewWindow(this),
       (control, Key.T) => NewTab,
       (control, Key.W) or (control, Key.F4) => () => Close(Active),
+      (control | shift, Key.H) => GoHome,
       (control, Key.L) or (ModifierKeys.None, Key.F6) => FocusAddress,
-      (control, Key.R) or (ModifierKeys.None, Key.F5) => () => { if (CanReload) ReloadPage(); },
+      (control, Key.R) or (ModifierKeys.None, Key.F5) => ReloadPage,
       (control, Key.D) => SavePage,
       (control | shift, Key.D) => ToggleBookmark,
       (control, Key.J) => () => Show("collections"),
@@ -714,13 +742,14 @@ sealed class Browser : Window {
     Activated += (_, _) => { LastUsed = Environment.TickCount64; if (IsEditing && Active?.IsEmpty == false && typing != "" && Row.Field.Text == typing) suggestions.Show(History.Shared.Suggest(typing), typing, Row.Box); };
     Deactivated += (_, _) => suggestions?.Hide();
     LocationChanged += (_, _) => { suggestions?.Hide(); toast?.Follow(); };
-    SizeChanged += (_, _) => { Strip.LetGo(); Marks.LetGo(); suggestions?.Hide(); panel?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
+    SizeChanged += (_, _) => { Strip.LetGo(); Marks.LetGo(); Home.LetGo(); suggestions?.Hide(); panel?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
     StateChanged += (_, _) => { FitFrame(); if (WindowState == WindowState.Minimized) { suggestions?.Hide(); panel?.Close(); toast?.Hide(); } };
     Closed += (_, _) => {
       IsClosed = true;
       foreach (var tab in tabs) tab.Close();
       Collections.Shared.Changed -= CollectionsChanged;
       Bookmarks.Shared.Changed -= BookmarksChanged;
+      Bookmarks.Shortcuts.Changed -= ShortcutsChanged;
       CardDownloads.Changed -= ShowVideoTools;
       Settings.Shared.AdsChanged -= AdsChanged;
       Settings.Shared.SearchChanged -= SearchChanged;

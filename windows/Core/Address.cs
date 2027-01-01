@@ -5,12 +5,12 @@ namespace SimpleBrowser;
 /// <summary>The app's own pages, such as simple-browser://collections.</summary>
 static class OwnPage {
   public const string Scheme = "simple-browser";
-  public static readonly string[] All = ["collections", "history", "settings"];
+  public static readonly string[] All = ["home", "collections", "history", "settings"];
 
   public static bool Has(Uri? url) => url?.Scheme == Scheme;
   public static Uri Url(string name) => new($"{Scheme}://{name}/");
-  public static string Title(string name) => char.ToUpperInvariant(name[0]) + name[1..];
-  public static string Icon(string name) => name switch { "collections" => "stack", "history" => "clock", _ => "settings" };
+  public static string Title(string name) => name == "home" ? "New Tab" : char.ToUpperInvariant(name[0]) + name[1..];
+  public static string Icon(string name) => name switch { "home" => "home", "collections" => "stack", "history" => "clock", _ => "settings" };
 
   /// Its name, or nothing if there is no such page.
   public static string? Name(Uri? url) => Has(url) && url!.AbsolutePath is "" or "/" && url!.Query == "" && url.Fragment == "" && url.UserInfo == "" && url.IsDefaultPort && All.Contains(url.Host) ? url.Host : null;

@@ -90,6 +90,12 @@ static class Menus {
     Item("Rename…", () => browser.RenameBookmark(bookmark)),
     Item("Remove", () => browser.RemoveBookmark(bookmark)));
 
+  public static ContextMenu ForShortcut(Browser browser, Bookmark shortcut) => Menu(
+    Item("Open in New Tab", () => browser.OpenTab(shortcut.Url, browser.Active, inFront: false)),
+    Line(),
+    Item("Edit…", () => browser.AskForShortcut(shortcut)),
+    Item("Remove", () => browser.ShowNote("Shortcut removed", undo: Bookmarks.Shortcuts.Remove(shortcut.Id))));
+
   /// Those that don't fit in the bar.
   public static ContextMenu ForMoreBookmarks(IEnumerable<Bookmark> bookmarks, Action<Bookmark, bool, bool> open) => Menu([.. bookmarks.Select(bookmark => {
     var isNew = false; var isFront = false;

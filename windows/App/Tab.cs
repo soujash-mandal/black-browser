@@ -92,8 +92,8 @@ sealed class Tab {
     Download = new() { Tab = this, Browser = browser };
   }
 
-  /// Without a page, and without one that is waiting to load.
-  public bool IsEmpty => Url == null && Saved?.Address == null;
+  /// At home, or without a page, and without one that is waiting to load.
+  public bool IsEmpty => Own == "home" || Url == null && Saved?.Address == null;
   /// Also before the tab has loaded it.
   public string? Own => OwnPage.Name(Saved?.Address ?? Url);
   public bool HasSound => Core?.IsDocumentPlayingAudio == true && !Core.IsMuted;

@@ -12,7 +12,7 @@ The app is one file and needs no setup. Windows may warn about an unknown publis
 
 If the app is open while you build, it offers the new version in the menu with three dots.
 
-Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Search if you choose one in Settings. An empty tab shows the last sites you saved to Collections.
+Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Search if you choose one in Settings. An empty tab shows your own shortcuts, up to 12. Click **Add Shortcut** to add a site, drag one to move it, and use its three dots to edit or remove it. The house in the top bar brings you back there from any page.
 
 ## Shortcuts
 
@@ -25,6 +25,7 @@ Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Sea
 | Ctrl+W | Close the tab |
 | Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
 | Ctrl+1 to Ctrl+8 | Go to that tab, Ctrl+9 to the last one |
+| Ctrl+Shift+H | Home |
 | Ctrl+L | Address bar |
 | Ctrl+Enter in the address bar | Open or search in a new tab |
 | Ctrl+R | Reload |

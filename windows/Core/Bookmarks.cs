@@ -2,15 +2,19 @@ namespace SimpleBrowser;
 
 sealed record Bookmark(string Id, string Title, Uri Url);
 
-/// <summary>One plain list of pages, in the order the person puts them. It is kept in one file on this PC.</summary>
+/// <summary>One plain list of pages, for the bar or for an empty tab, in the order the person puts them. It is kept in one file on this PC.</summary>
 sealed class Bookmarks {
-  public static Bookmarks Shared { get; set; } = new();
-  private readonly string file = Files.In("bookmarks.json");
+  public static Bookmarks Shared { get; set; } = new("bookmarks.json");
+  public static Bookmarks Shortcuts { get; set; } = new("shortcuts.json");
+  private readonly string file;
   private readonly List<Bookmark> all;
   public IReadOnlyList<Bookmark> All => all;
   public event Action? Changed;
 
-  public Bookmarks() => all = Files.ReadJson<List<Bookmark>>(file)?.Where(one => one is { Id: not null, Title: not null } && Address.IsWeb(one.Url)).ToList() ?? [];
+  public Bookmarks(string name) {
+    file = Files.In(name);
+    all = Files.ReadJson<List<Bookmark>>(file)?.Where(one => one is { Id: not null, Title: not null } && Address.IsWeb(one.Url)).ToList() ?? [];
+  }
 
   private void Save() { Files.WriteJson(file, all); Changed?.Invoke(); }
 
@@ -45,6 +49,13 @@ sealed class Bookmarks {
     var index = all.FindIndex(one => one.Id == id);
     if (title == "" || index < 0 || all[index].Title == title) return;
     all[index] = all[index] with { Title = title };
+    Save();
+  }
+
+  public void Edit(string id, string title, Uri url) {
+    var index = all.FindIndex(one => one.Id == id);
+    if (index < 0) return;
+    all[index] = new(id, title == "" ? Address.Shorten(url.AbsoluteUri) : title, url);
     Save();
   }
 

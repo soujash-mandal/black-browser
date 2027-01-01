@@ -156,7 +156,7 @@ static partial class Test {
   // MARK: What is tried
 
   private static readonly (string, Func<Task>)[] parts = [
-    ("pages", Pages), ("tabs", Tabs), ("bookmarks", Marks), ("own pages", Own), ("ads", Ads), ("questions", Questions), ("files", FilesAndErrors), ("video", Videos), ("window", Windows), ("public sites", Sites_)];
+    ("pages", Pages), ("tabs", Tabs), ("bookmarks", Marks), ("home", AtHome), ("own pages", Own), ("ads", Ads), ("questions", Questions), ("files", FilesAndErrors), ("video", Videos), ("window", Windows), ("public sites", Sites_)];
 
   private static async Task Pages() {
     await Shot("start");
@@ -234,6 +234,23 @@ static partial class Test {
     await Task.Delay(300); Check("the rest is in a menu", B.Marks.Fits is > 20 and < 46, B.Marks.Fits); await Click(On(B.Marks.More)); await Shot("bookmarks-more"); await Keys(Escape);
     while (Bookmarks.Shared.All.Count > 0) Bookmarks.Shared.Remove(Bookmarks.Shared.All[0].Id);
     await Task.Delay(300); Check("no bookmarks, no bar", !B.Marks.IsVisible && T.Page.ActualHeight == high, T.Page.ActualHeight);
+  }
+
+  private static async Task AtHome() {
+    await CloseOthers(); await Go(Home + "/second"); await Go(Home + "/");
+    await Click(await In("h1")); await Keys(Control, Shift, (byte)'H');
+    Check("Ctrl+Shift+H goes home", await Until(() => T.Place?.Host == "home" && !T.IsLoading) && T.IsEmpty && B.Home.IsVisible && !T.Page!.IsVisible, $"{T.Place} {T.IsEmpty}"); await Task.Delay(500);
+    Check("ready to type there", B.Row.Field.IsKeyboardFocused && B.Row.Field.Text == "", $"{B.Row.Field.Text} {Keyboard.FocusedElement}"); await Shot("home");
+    await Click(On(B.Home.Plus)); await Until(() => Application.Current.Windows.OfType<Ask>().Any()); await Write("localhost:8123/second"); await Keys(0x09); await Write("my page"); await Shot("add-shortcut"); await Keys(Enter);
+    Check("adds a shortcut", await Until(() => Bookmarks.Shortcuts.All is [{ Title: "my page" }]), Bookmarks.Shortcuts.All.Count);
+    Bookmarks.Shortcuts.Add(new("https://example.com/"), "Example"); await Task.Delay(300);
+    await Click(On(B.Home.Tiles[0]), 8); await Shot("shortcut-menu"); await Keys(Escape);
+    await Keys(Alt, 0x25); Check("Back returns to the page", await Until(() => T.Place?.AbsolutePath == "/" && T.Place.Host == "localhost" && T.Page!.IsVisible), T.Place); await Task.Delay(300); Check("and gives it the keyboard", await Js("document.hasFocus()") == "true" && B.Row.Field.Text == Home + "/", B.Row.Field.Text);
+    await Keys(Alt, 0x27); Check("Forward is home again", await Until(() => T.IsEmpty && B.Home.IsVisible)); await Task.Delay(500);
+    await Click(On(B.Home.Tiles[0])); Check("a shortcut opens", await Until(() => T.Place?.AbsolutePath == "/second" && T.Page!.IsVisible), T.Place);
+    await Click(On(B.Row.Home)); await Until(() => T.IsEmpty && !T.IsLoading); await Click(On(B.Row.Reload)); await Task.Delay(800); Check("reload works at home", T.IsEmpty && T.Error == "", T.Error);
+    await Click(On(B.Row.Collection)); Check("the button for Collections", await Until(() => T.Own == "collections"), T.Place);
+    while (Bookmarks.Shortcuts.All.Count > 0) Bookmarks.Shortcuts.Remove(Bookmarks.Shortcuts.All[0].Id);
   }
 
   private static async Task Own() {
