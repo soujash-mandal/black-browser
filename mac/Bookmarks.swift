@@ -3,24 +3,24 @@ import AppKit
 struct Bookmark: Codable, Hashable {
   let id: UUID
   var title: String
-  let url: URL
+  var url: URL
 }
 
-/// One plain list of pages, in the order the person puts them. It is kept in one file on this Mac.
+/// One plain list of pages, for the bar or for an empty tab, in the order the person puts them. It is kept in one file on this Mac.
 @MainActor final class Bookmarks {
-  static var shared = Bookmarks(in: History.shared.folder)
+  static var shared = Bookmarks(in: History.shared.folder), shortcuts = Bookmarks(in: History.shared.folder, named: "shortcuts")
   static let changed = Notification.Name("BookmarksChanged")
   private let file: URL?
   private(set) var all: [Bookmark] = []
 
-  init(in folder: URL?) {
-    file = folder?.appendingPathComponent("bookmarks.json")
+  init(in folder: URL?, named name: String = "bookmarks") {
+    file = folder?.appendingPathComponent(name + ".json")
     guard let file, let data = try? Data(contentsOf: file) else { return }
     if let saved = try? JSONDecoder().decode([Bookmark].self, from: data) {
       all = saved
     } else {
       // Not readable: keep it aside rather than write over it.
-      try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent("bookmarks-\(Int(Date().timeIntervalSince1970)).json"))
+      try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent("\(name)-\(Int(Date().timeIntervalSince1970)).json"))
     }
   }
 
@@ -57,6 +57,12 @@ struct Bookmark: Codable, Hashable {
     let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !title.isEmpty, let index = all.firstIndex(where: { $0.id == id }), all[index].title != title else { return }
     all[index].title = title
+    save()
+  }
+
+  func edit(_ id: UUID, title: String, url: URL) {
+    guard let index = all.firstIndex(where: { $0.id == id }) else { return }
+    (all[index].title, all[index].url) = (title.isEmpty ? Visit.shorten(url.absoluteString) : title, url)
     save()
   }
 

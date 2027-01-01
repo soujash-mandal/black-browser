@@ -28,8 +28,8 @@ import WebKit
   var sound: PageSound?
   weak var sheet: NSWindow? // A question from the page that is waiting for an answer
 
-  /// Without a page, and without one that is waiting to load.
-  var isEmpty: Bool { page.url == nil && saved?.address == nil }
+  /// At home, or without a page, and without one that is waiting to load.
+  var isEmpty: Bool { ownPage == .home || page.url == nil && saved?.address == nil }
 
   /// Also before the tab has loaded it.
   var ownPage: OwnPage? { OwnPage(saved?.address ?? page.url) }
@@ -85,9 +85,7 @@ final class BrowserWindow: NSWindow {
   let window = BrowserWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 716), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
   let content = ColorView(Style.ground)
   let message = NSTextField(wrappingLabelWithString: "")
-  let logo = LogoView() // In the middle of an empty tab
-  private let shortcuts = Shortcuts() // Below it
-  private var logoMiddle: NSLayoutConstraint!
+  let home = HomeView() // In an empty tab
   private(set) var strip: TabStrip!
   private(set) var row: AddressRow!
   let bookmarks = BookmarksBar()
@@ -98,6 +96,7 @@ final class BrowserWindow: NSWindow {
   var clipboard = NSPasteboard.general
   static var dataStore = WKWebsiteDataStore.default()
   private lazy var panel = VideoPanel(self)
+  private(set) lazy var picker = FolderPicker(self)
   private let toast = Toast()
   let suggestions = SuggestionList()
   var typing = "" // What was really typed, without the part that was filled in
@@ -133,29 +132,18 @@ final class BrowserWindow: NSWindow {
     message.textColor = Style.dim
     message.translatesAutoresizingMaskIntoConstraints = false
     content.addSubview(message)
-    logo.onClick = { [weak self] in self?.focusAddress(nil) }
-    logo.translatesAutoresizingMaskIntoConstraints = false
-    content.addSubview(logo)
-    shortcuts.onOpen = { [weak self] url, event in
-      guard let self else { return }
-      if event?.modifierFlags.contains(.command) == true || event?.type == .otherMouseUp { openTab(url, from: active, inFront: event?.modifierFlags.contains(.shift) == true) } else { open(url) }
-    }
-    shortcuts.translatesAutoresizingMaskIntoConstraints = false
-    content.addSubview(shortcuts)
-    logoMiddle = logo.centerYAnchor.constraint(equalTo: content.centerYAnchor)
+    home.logo.onClick = { [weak self] in self?.focusAddress(nil) }
+    home.onOpen = { [weak self] in self?.openBookmark($0, $1) }
+    home.onAdd = { [weak self] in self?.askForShortcut() }
+    home.makeMenu = { [weak self] in self?.shortcutMenu($0) }
+    home.frame = content.bounds
+    home.autoresizingMask = [.width, .height]
+    content.addSubview(home)
     window.contentView = content
     NSLayoutConstraint.activate([
       message.centerXAnchor.constraint(equalTo: content.centerXAnchor),
       message.topAnchor.constraint(equalTo: content.topAnchor, constant: 96),
       message.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -48),
-      logo.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-      logoMiddle,
-      logo.widthAnchor.constraint(equalToConstant: LogoView.size.width),
-      logo.heightAnchor.constraint(equalToConstant: LogoView.size.height),
-      shortcuts.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: Shortcuts.above),
-      shortcuts.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-      shortcuts.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-      shortcuts.heightAnchor.constraint(equalToConstant: Shortcuts.size.height),
     ])
     if let other, !other.styleMask.contains(.fullScreen) {
       window.setFrame(other.frame.offsetBy(dx: 30, dy: -30), display: false)
@@ -196,6 +184,7 @@ final class BrowserWindow: NSWindow {
   }
 
   @objc private func bookmarksChanged() {
+    home.show(Bookmarks.shortcuts.all)
     showBookmarks()
     showVideoTools()
   }
@@ -256,6 +245,7 @@ final class BrowserWindow: NSWindow {
 
   func select(_ tab: Tab) {
     panel.hide()
+    picker.hide()
     active = tab
     suggestions.hide()
     row.address.abortEditing()
@@ -263,9 +253,9 @@ final class BrowserWindow: NSWindow {
     if let saved { load(saved) }
     update()
     if let own = tab.own { focus(own.view) }
-    else if tab.page.url == nil, saved?.address == nil { focusAddress(nil) }
+    else if tab.ownPage == .home || tab.page.url == nil && saved?.address == nil { focusAddress(nil) }
     else { window.makeFirstResponder(tab.page) }
-    if !logo.isHidden { logo.play() }
+    if !home.isHidden { home.logo.play() }
   }
 
   /// Puts back the tabs from before an update. Each page loads when its tab is first selected.
@@ -330,8 +320,7 @@ final class BrowserWindow: NSWindow {
     select(tabs[(index + by + tabs.count) % tabs.count])
   }
 
-  private var canReload: Bool { hasPage || active.page.isLoading || !active.typed.isEmpty }
-  private var hasPage: Bool { active.page.url != nil || !active.error.isEmpty }
+  private var hasPage: Bool { !active.isEmpty || !active.error.isEmpty }
   private var hasSite: Bool { hasPage && active.own == nil }
 
   /// Adds the tab's page to the history, also when a site changes its address without loading a new page.
@@ -357,32 +346,38 @@ final class BrowserWindow: NSWindow {
       let own = tab.ownPage, title = own?.title ?? tab.saved?.title ?? tab.page.title ?? ""
       tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.isEmpty ? Style.logo : own?.icon ?? tab.icon, selected: tab === active, hasSound: tab.hasSound)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
-      tab.page.isHidden = tab !== active || tab.page.url == nil || !tab.error.isEmpty || tab.own != nil
+      tab.page.isHidden = tab !== active || tab.isEmpty || !tab.error.isEmpty || tab.own != nil
     }
     window.title = active.view.title.stringValue
     message.stringValue = active.error
-    logo.isHidden = !active.isEmpty || !active.error.isEmpty
-    showShortcuts()
+    let wasHome = !home.isHidden
+    home.isHidden = !active.isEmpty || !active.error.isEmpty
+    if wasHome, home.isHidden, row.address.currentEditor()?.string.isEmpty == true { // Back or Forward, and nothing was typed
+      row.address.abortEditing()
+      if let own = active.own { focus(own.view) } else { window.makeFirstResponder(active.page) }
+    }
+    let isArriving = !wasHome && !home.isHidden && active.ownPage == .home
+    if isArriving { row.address.abortEditing() } // macOS gave it the keys when the page was hidden, with the old address
+    home.show(Bookmarks.shortcuts.all)
     row.back.isEnabled = active.page.canGoBack || player != nil
     row.forward.isEnabled = active.page.canGoForward
-    row.reload.isEnabled = canReload
     row.reload.isLoading = active.page.isLoading
     if row.address.currentEditor() == nil { // Not while an address is being typed
-      row.address.stringValue = active.typed.isEmpty ? active.page.url?.absoluteString ?? "" : active.typed
+      row.address.stringValue = !active.typed.isEmpty ? active.typed : active.isEmpty ? "" : active.page.url?.absoluteString ?? ""
+      if isArriving { focusAddress(nil) }
     }
     showIcon()
     bookmarks.show(Bookmarks.shared.all) // An icon may have arrived
     showVideoTools()
   }
 
-  private func showShortcuts() {
-    shortcuts.isHidden = logo.isHidden
-    if logo.isHidden { return }
-    shortcuts.show(Collections.shared.latestSites(Shortcuts.most))
-    logoMiddle.constant = shortcuts.isEmpty ? 0 : -(Shortcuts.above + Shortcuts.size.height) / 2 // The two together are in the middle
-  }
-
   // MARK: The app's own pages
+
+  /// In the active tab, so Back leads to the page that was there.
+  @objc func goHome(_ sender: Any?) {
+    if !active.isEmpty || !active.error.isEmpty { go(to: OwnPage.home.url) }
+    focusAddress(nil)
+  }
 
   @objc func openHistory(_ sender: Any?) { show(.history) }
   @objc func openCollections(_ sender: Any?) { show(.collections) }
@@ -406,7 +401,7 @@ final class BrowserWindow: NSWindow {
 
   /// Adds the view of the own page that the tab is at, and takes it away when the tab moves on.
   private func fitOwnView(_ tab: Tab) {
-    let page = tab.error.isEmpty ? OwnPage(tab.page.url) : nil
+    let page = tab.error.isEmpty && !tab.isEmpty ? OwnPage(tab.page.url) : nil
     if page != tab.own?.page {
       tab.own?.view.stop()
       tab.own?.view.removeFromSuperview()
@@ -425,6 +420,7 @@ final class BrowserWindow: NSWindow {
 
   private func makeView(for page: OwnPage) -> OwnView {
     switch page {
+    case .home: preconditionFailure("It looks like an empty tab")
     case .collections: return CollectionsView(self)
     case .settings: return SettingsView()
     case .history:
@@ -477,33 +473,36 @@ final class BrowserWindow: NSWindow {
     Task { await Collections.shared.complete(link, from: page) }
   }
 
-  /// Saves at once. For a page that is saved already, it opens a menu.
+  /// Saves at once, and asks for its folders. For a page that is saved already, it only shows them.
   @objc func savePage(_ sender: Any?) {
     guard let url = webPage else { return }
-    let store = Collections.shared, site = VideoLibrary.site(of: url)
-    if let item = store.item(for: url) { return savedMenu(for: item).open(under: row.save.isHidden ? row.menuButton : row.save) }
+    row.layoutSubtreeIfNeeded()
+    let store = Collections.shared, button: NSView = row.save.isHidden ? row.menuButton : row.save
+    if closesPicker(button) { return }
+    if let item = store.item(for: url) { return picker.open(for: item, isNew: false, under: button) }
     let link = store.save(url, title: VideoInfo.clean(active.page.title ?? ""), hasVideo: active.video != nil || Collections.youTubeID(url) != nil)
-    showNote("Saved to \(site)")
+    if let item = store.link(link.id) { picker.open(for: item, isNew: true, under: button) }
     let page = active.page
     Task { await store.complete(link, from: page) }
   }
 
-  func savedMenu(for item: CollectionItem) -> NSMenu {
-    let menu = NSMenu(), move = NSMenuItem(title: "Move Site to Folder", action: nil, keyEquivalent: "")
-    move.submenu = CollectionsView.folderMenu(for: item.site) { [weak self] in
-      self?.openCollection(item.site)
-      (self?.active.own?.view as? CollectionsView)?.addFolder(for: item.site)
-    }
-    menu.items = [
-      ActionItem("Show in Collections") { [weak self] in self?.openCollection(item.site) },
-      move,
-      .separator(),
-      ActionItem(item.video == nil ? "Remove Link" : "Delete") { [weak self] in self?.showNote(item.video == nil ? "Link removed" : "Deleted", undo: Collections.shared.delete([item])) },
-    ]
-    return menu
+  /// For a card.
+  func openPicker(for item: CollectionItem, under view: NSView) { if !closesPicker(view) { picker.open(for: item, isNew: false, under: view, isCard: true) } }
+
+  /// If the click was only to close it.
+  private func closesPicker(_ button: NSView) -> Bool {
+    suggestions.hide()
+    panel.hide()
+    let wasOpen = picker.isOpen
+    picker.hide()
+    if picker.button === button, wasOpen || ProcessInfo.processInfo.systemUptime - picker.closedAt < 0.3 { return true }
+    if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) }
+    return false
   }
 
-  @objc func openSiteCollection(_ sender: Any?) { if let url = webPage { openCollection(VideoLibrary.site(of: url)) } }
+  @objc func openSiteCollection(_ sender: Any?) {
+    if let site = webPage.map(VideoLibrary.site), Collections.shared.has(site) { openCollection(site) } else { openCollections(sender) }
+  }
 
   func openCollection(_ site: String) {
     show(.collections)
@@ -512,8 +511,8 @@ final class BrowserWindow: NSWindow {
 
   @objc private func collectionsChanged() {
     for tab in tabs { tab.download.forgetLostFile(); findPicture(for: tab) }
-    showShortcuts()
     showVideoTools()
+    picker.refresh()
   }
 
   // MARK: Addresses
@@ -547,11 +546,11 @@ final class BrowserWindow: NSWindow {
 
   func openAddressInNewTab() {
     guard let url = typedURL(row.address.stringValue) else { return }
-    if OwnPage(url) == nil { newTab(nil) } // Those find a tab themselves
+    if OwnPage(url) ?? .home == .home { newTab(nil) } // The others find a tab themselves
     open(url)
   }
 
-  func open(_ url: URL) { if let own = OwnPage(url) { show(own) } else { go(to: url) } }
+  func open(_ url: URL) { if let own = OwnPage(url), own != .home { show(own) } else { go(to: url) } }
 
   /// In the active tab.
   private func go(to url: URL) {
@@ -694,6 +693,7 @@ final class BrowserWindow: NSWindow {
     suggestions.hide()
     let wasOpen = panel.isOpen
     panel.hide()
+    picker.hide()
     if panel.button === button, wasOpen || ProcessInfo.processInfo.systemUptime - panel.closedAt < 0.3 { return true }
     if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) }
     return false
@@ -739,7 +739,7 @@ final class BrowserWindow: NSWindow {
 
   private static let zooms: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
   var zoom: CGFloat { active.page.pageZoom } // Each tab has its own
-  var hasZoom: Bool { active.own == nil && active.page.url != nil && active.error.isEmpty }
+  var hasZoom: Bool { active.own == nil && !active.isEmpty && active.error.isEmpty }
 
   private func nextZoom(_ by: Int) -> CGFloat? { by > 0 ? Browser.zooms.first { $0 > zoom + 0.001 } : Browser.zooms.last { $0 < zoom - 0.001 } }
   func canZoom(_ by: Int) -> Bool { hasZoom && nextZoom(by) != nil }
@@ -759,6 +759,7 @@ final class BrowserWindow: NSWindow {
   @objc func reloadPage(_ sender: Any?) {
     if let url = pending ?? Browser.url(from: active.typed) { load(url) } // Not the page before it
     else if let own = active.own { own.view.refresh() }
+    else if active.typed.isEmpty, active.error.isEmpty, active.isEmpty { load(OwnPage.home.url); home.logo.play() }
     else if active.typed.isEmpty { active.page.reload() }
   }
 
@@ -774,7 +775,6 @@ final class BrowserWindow: NSWindow {
     switch item.action {
     case #selector(goBack): active.page.canGoBack || player != nil
     case #selector(goForward): active.page.canGoForward
-    case #selector(reloadPage): canReload
     case #selector(copyForAI): hasSite
     case #selector(savePage): webPage != nil
     case #selector(toggleBookmark): showBookmarkState(item)
@@ -948,13 +948,15 @@ final class BrowserWindow: NSWindow {
   func windowDidMove(_ notification: Notification) { suggestions.hide() }
   func windowDidResignKey(_ notification: Notification) { suggestions.pause() }
   func windowDidBecomeKey(_ notification: Notification) { resumeSuggestions() }
-  func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide() }
+  func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide(); picker.hide() }
 
   func windowDidResize(_ notification: Notification) {
     strip?.drop() // macOS no longer tells a tab or bookmark when the mouse is let go
     bookmarks.drop()
+    home.drop()
     suggestions.hide()
     panel.hide()
+    picker.hide()
     fitBars()
   }
 

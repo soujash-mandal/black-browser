@@ -1,9 +1,9 @@
 import WebKit
 
 /// The app's own pages, such as simple-browser://collections. WebKit loads an empty page for each, so its tab, address, Back and Forward
-/// work as for any other. The app shows a view of its own over it.
+/// work as for any other. The app shows a view of its own over it, or for home the same as in an empty tab.
 enum OwnPage: String {
-  case collections, history, settings
+  case home, collections, history, settings
   static let scheme = "simple-browser"
 
   init?(_ url: URL?) {
@@ -16,8 +16,8 @@ enum OwnPage: String {
   static func has(_ url: URL?) -> Bool { url?.scheme?.lowercased() == scheme }
 
   var url: URL { URL(string: "\(OwnPage.scheme)://\(rawValue)")! }
-  var title: String { rawValue.capitalized }
-  var icon: NSImage? { NSImage(systemSymbolName: self == .collections ? "rectangle.stack" : self == .history ? "clock" : "gearshape", accessibilityDescription: nil) }
+  var title: String { self == .home ? "New Tab" : rawValue.capitalized }
+  var icon: NSImage? { NSImage(systemSymbolName: self == .home ? "house" : self == .collections ? "rectangle.stack" : self == .history ? "clock" : "gearshape", accessibilityDescription: nil) }
 }
 
 /// What is shown over one of these pages.

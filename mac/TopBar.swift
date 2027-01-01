@@ -329,10 +329,13 @@ final class TabView: BarView {
   private var selected = false { didSet { if selected != oldValue { showState() } } }
   private var hovered = false { didSet { if hovered != oldValue { showState() } } }
   private var isNarrow = false
+  private let shape = CAShapeLayer() // Behind the selected tab
 
   init() {
     super.init()
-    clipsToBounds = true
+    shape.actions = ["hidden": NSNull(), "path": NSNull()] // At once, without a fade
+    layer?.insertSublayer(shape, at: 0)
+    repaint()
     title.font = .systemFont(ofSize: 12)
     title.lineBreakMode = .byTruncatingTail
     close = CloseButton("xmark", "Close Tab", self, #selector(closeClicked), size: 9)
@@ -365,6 +368,7 @@ final class TabView: BarView {
     title.textColor = selected || hovered ? Style.text : Style.dim
     close.contentTintColor = title.textColor
     close.isHidden = !selected && !hovered
+    shape.isHidden = !selected
     needsLayout = true
     needsDisplay = true
   }
@@ -394,20 +398,30 @@ final class TabView: BarView {
     title.frame = NSRect(x: left, y: middle - height / 2, width: max(0, right - left), height: height)
     title.isHidden = title.frame.width < 12 // Not half a letter
     line.frame = NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
+    shape.path = outline()
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard selected else {
-      guard hovered else { return }
-      Style.hover.setFill()
-      let middle = Style.stripHeight / 2 - frame.minY
-      return NSBezierPath(roundedRect: NSRect(x: 2, y: middle - Style.control / 2, width: bounds.width - 4, height: Style.control), xRadius: Style.radius, yRadius: Style.radius).fill()
-    }
-    // Round only at the top: the lower corners fall outside the tab, so it runs straight into the address row.
-    var shape = bounds
-    shape.size.height += Style.radius
-    Style.front.setFill()
-    NSBezierPath(roundedRect: shape, xRadius: Style.radius, yRadius: Style.radius).fill()
+    guard hovered, !selected else { return }
+    Style.hover.setFill()
+    let middle = Style.stripHeight / 2 - frame.minY
+    NSBezierPath(roundedRect: NSRect(x: 2, y: middle - Style.control / 2, width: bounds.width - 4, height: Style.control), xRadius: Style.radius, yRadius: Style.radius).fill()
+  }
+
+  override func paint() {
+    super.paint()
+    shape.fillColor = Style.front.cgColor
+  }
+
+  /// Round at the top. At the bottom it curves outwards, past its own sides, so it flows into the address row.
+  private func outline() -> CGPath {
+    let path = CGMutablePath(), round = Style.radius, right = bounds.width, end = bounds.height
+    let corners = [(-round, end), (0, end), (0, 0), (right, 0), (right, end), (right + round, end)].map { CGPoint(x: $0.0, y: $0.1) }
+    path.move(to: corners[0])
+    for (corner, next) in zip(corners.dropFirst(), corners.dropFirst(2)) { path.addArc(tangent1End: corner, tangent2End: next, radius: round) }
+    path.addLine(to: corners[5])
+    path.closeSubpath()
+    return path
   }
 
   override var mouseDownCanMoveWindow: Bool { false }
@@ -561,9 +575,9 @@ private final class AddressField: NSTextField {
   override class var cellClass: AnyClass? { get { AddressCell.self } set {} }
 }
 
-/// Back, forward, reload, the address, what can be done with the page, and the menu.
+/// Back, forward, reload, home, the address, what can be done with the page, and the menu.
 final class AddressRow: BarView {
-  let back, forward: IconButton
+  let back, forward, home: IconButton
   let reload: ReloadButton
   let address: NSTextField = AddressField()
   let menuButton: MenuButton
@@ -577,6 +591,7 @@ final class AddressRow: BarView {
     back = IconButton("chevron.left", "Back", browser, #selector(Browser.goBack(_:)))
     forward = IconButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)))
     reload = ReloadButton(browser, #selector(Browser.reloadOrStop(_:)))
+    home = IconButton("house", "Home (⇧⌘H)", browser, #selector(Browser.goHome(_:)))
     menuButton = MenuButton(browser, #selector(Browser.openMenu(_:)))
     video = OpenerButton("play.rectangle", "Video Tools", browser, #selector(Browser.openVideoPanel(_:)))
     download = DownloadButton(browser, #selector(Browser.openDownload(_:)))
@@ -603,14 +618,14 @@ final class AddressRow: BarView {
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
     [video, download, save, collection, star].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, field, video, download, save, collection, star, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    [back, forward, reload, home, field, video, download, save, collection, star, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
   func showEngine() { address.placeholderAttributedString = Style.hint("Search with \(SearchEngine.chosen.title) or enter an address") }
 
   func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?, isMarked: Bool) {
-    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (self.collection, collection != nil), (star, save)].filter(\.1).map(\.0)
+    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (self.collection, true), (star, save)].filter(\.1).map(\.0)
     if new != wanted { wanted = new; needsLayout = true }
     let label = isSaved ? "Saved to Collection (⌘D)" : "Save to Collection (⌘D)"
     if self.save.toolTip != label {
@@ -624,7 +639,8 @@ final class AddressRow: BarView {
       star.image = NSImage(systemSymbolName: isMarked ? "star.fill" : "star", accessibilityDescription: mark)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
       star.setAccessibilityLabel(mark)
     }
-    if let collection { self.collection.toolTip = "Go to \(collection) in Collections" }
+    self.collection.toolTip = collection.map { "Go to \($0) in Collections" } ?? "Collections (⌘J)"
+    self.collection.setAccessibilityLabel(self.collection.toolTip)
   }
 
   /// Cmd+Return opens what is typed in a new tab.
@@ -640,7 +656,7 @@ final class AddressRow: BarView {
     super.layout()
     under.frame = NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
     var x = Style.gap
-    for button in [back, forward, reload] as [NSButton] {
+    for button in [back, forward, reload, home] as [NSButton] {
       button.frame.origin = NSPoint(x: x, y: Style.gap)
       x += Style.control + Style.tight
     }
@@ -651,8 +667,8 @@ final class AddressRow: BarView {
     let end = menuButton.frame.minX - Style.gap
     var right = end
     let count = max(0, Int((end - x - 160) / Style.control))
-    let shown = [download, save, star, video, collection].filter(wanted.contains).prefix(count)
-    for button in [star, collection, save, download, video] {
+    let shown = [collection, download, save, star, video].filter(wanted.contains).prefix(count)
+    for button in [collection, star, save, download, video] { // The one that is always there stays in its place
       button.isHidden = !shown.contains(button)
       if button.isHidden { continue }
       button.frame.origin = NSPoint(x: right - Style.control, y: Style.gap)
