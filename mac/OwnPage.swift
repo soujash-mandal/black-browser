@@ -3,7 +3,7 @@ import WebKit
 /// The app's own pages, such as simple-browser://collections. WebKit loads an empty page for each, so its tab, address, Back and Forward
 /// work as for any other. The app shows a view of its own over it.
 enum OwnPage: String {
-  case collections, history
+  case collections, history, settings
   static let scheme = "simple-browser"
 
   init?(_ url: URL?) {
@@ -16,8 +16,8 @@ enum OwnPage: String {
   static func has(_ url: URL?) -> Bool { url?.scheme?.lowercased() == scheme }
 
   var url: URL { URL(string: "\(OwnPage.scheme)://\(rawValue)")! }
-  var title: String { self == .collections ? "Collections" : "History" }
-  var icon: NSImage? { NSImage(systemSymbolName: self == .collections ? "rectangle.stack" : "clock", accessibilityDescription: nil) }
+  var title: String { rawValue.capitalized }
+  var icon: NSImage? { NSImage(systemSymbolName: self == .collections ? "rectangle.stack" : self == .history ? "clock" : "gearshape", accessibilityDescription: nil) }
 }
 
 /// What is shown over one of these pages.

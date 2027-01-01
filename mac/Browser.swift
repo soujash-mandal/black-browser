@@ -135,6 +135,7 @@ final class BrowserWindow: NSWindow {
     suggestions.onPick = { [weak self] in self?.open($0.url) }
     window.makeKeyAndOrderFront(nil)
     NotificationCenter.default.addObserver(self, selector: #selector(collectionsChanged), name: Collections.changed, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(adsChanged), name: AdBlocker.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(showVideoTools), name: Collections.progress, object: nil)
     newTab(nil)
   }
@@ -305,6 +306,12 @@ final class BrowserWindow: NSWindow {
 
   @objc func openHistory(_ sender: Any?) { show(.history) }
   @objc func openCollections(_ sender: Any?) { show(.collections) }
+  @objc func openSettings(_ sender: Any?) { show(.settings) }
+
+  /// For what open pages load from now on. What they show already changes with a reload.
+  @objc private func adsChanged() {
+    for tab in tabs where VideoDownload.isWeb(tab.page.url) { AdBlocker.prepare(tab.page.configuration.userContentController, for: tab.page.url) }
+  }
 
   /// In the tab that has it already, or else in a new or empty one.
   private func show(_ own: OwnPage) {
@@ -339,6 +346,7 @@ final class BrowserWindow: NSWindow {
   private func makeView(for page: OwnPage) -> OwnView {
     switch page {
     case .collections: return CollectionsView(self)
+    case .settings: return SettingsView()
     case .history:
       let view = HistoryView()
       view.onOpen = { [weak self] url, newTab in

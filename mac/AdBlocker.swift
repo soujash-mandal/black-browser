@@ -52,9 +52,16 @@ import WebKit
 
   // MARK: Sites that may show ads
 
+  static let changed = Notification.Name("SitesWithAdsChanged")
+  static var sitesWithAds: [String] { Set(allowed).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+  static func block(_ site: String) { allowed.removeAll { $0 == site } }
+
   private static var allowed: [String] {
     get { settings.stringArray(forKey: "sitesWithAds") ?? [] }
-    set { settings.set(newValue, forKey: "sitesWithAds") }
+    set {
+      settings.set(newValue, forKey: "sitesWithAds")
+      NotificationCenter.default.post(name: changed, object: nil)
+    }
   }
 
   private static func covers(_ site: String, _ host: String) -> Bool { host == site || host.hasSuffix("." + site) }

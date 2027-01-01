@@ -30,6 +30,7 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Cmd+Y | History |
 | Cmd+J | Collections |
 | Cmd+D | Save the page to its collection |
+| Cmd+, | Settings |
 | Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
 | Ctrl+Cmd+F | Full screen |
@@ -39,6 +40,10 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Option+D | Show the qualities to download |
 
 The button with three dots at the top right has most of these in a menu, and opens your collections and the Downloads folder.
+
+## Settings
+
+**Cmd+,** opens the settings in a tab of their own, at `simple-browser://settings`: the theme, the sites where ads are shown, where downloads go, clearing the history, and the version.
 
 ## Theme
 

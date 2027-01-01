@@ -3,12 +3,14 @@ import AppKit
 /// Light or dark, for the whole app. Web pages are told too, and those that have both follow.
 @MainActor enum Theme: String, CaseIterable {
   case mac, light, dark
+  static let changed = Notification.Name("ThemeChanged")
 
   static var chosen: Theme {
     get { UserDefaults.standard.string(forKey: "theme").flatMap(Theme.init) ?? .mac }
     set {
       UserDefaults.standard.set(newValue.rawValue, forKey: "theme")
       newValue.use()
+      NotificationCenter.default.post(name: changed, object: nil)
     }
   }
 
@@ -151,6 +153,7 @@ import AppKit
       .separator(),
       item("Copy Page for AI", #selector(Browser.copyForAI(_:)), "c", [.command, .shift]),
       .separator(),
+      item("Settings…", #selector(Browser.openSettings(_:)), ","),
       item("About Simple Browser", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
       item("Quit Simple Browser", #selector(NSApplication.terminate(_:)), "q"),
       .separator(),
@@ -185,6 +188,8 @@ import AppKit
     let menus: [(String, [NSMenuItem])] = [
       ("Simple Browser", [
         item("About Simple Browser", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+        .separator(),
+        item("Settings…", #selector(Browser.openSettings(_:)), ","),
         .separator(),
         item("Hide Simple Browser", #selector(NSApplication.hide(_:)), "h"),
         item("Quit Simple Browser", #selector(NSApplication.terminate(_:)), "q"),
