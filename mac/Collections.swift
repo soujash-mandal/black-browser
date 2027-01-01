@@ -20,12 +20,14 @@ struct SavedLink: Codable, Equatable {
   var frame: String? // Of the video itself
 }
 
-/// Sites that belong together. It is only a grouping: the files stay where they are.
-struct SiteFolder: Codable, Equatable {
+/// Saved pages that belong together. A page can be in many folders. It is only a grouping: the files stay where they are.
+struct PageFolder: Codable, Equatable {
   var id = UUID().uuidString
   var name: String
-  var sites: [String] = []
+  var sites: [String] = [] // Before 0.1.36 it had whole sites. Empty since
+  var items: Set<String>? = [] // By the ids of their cards. Missing in files from before
   var isOpen = true
+  func has(_ item: CollectionItem) -> Bool { items?.contains(item.id) == true }
 }
 
 /// One card: a link, a saved file, or both.
@@ -49,10 +51,10 @@ struct CollectionItem: Equatable, Sendable {
   }
 
   private struct Kept: Codable {
-    var folders: [SiteFolder] = []
+    var folders: [PageFolder] = []
     var sites: [String] = [] // Without a folder, and maybe without a link
     var links: [SavedLink] = []
-    var last: String? // The site or folder that was looked at
+    var last: String? // The row that was looked at
   }
 
   private let folder: URL?
@@ -77,6 +79,7 @@ struct CollectionItem: Equatable, Sendable {
       }
     }
     items = find()
+    if kept.folders.contains(where: { !$0.sites.isEmpty }) { sortIntoFolders() }
     dropPictures()
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(refresh), name: VideoLibrary.changed, object: nil)
@@ -86,6 +89,24 @@ struct CollectionItem: Equatable, Sendable {
   private var file: URL? { folder?.appendingPathComponent("collections.json") }
 
   private func write() { if let file, let data = try? JSONEncoder().encode(kept) { PrivateFile.write(data, to: file) } }
+
+  /// Folders had whole sites before. What was saved from those is in the same folder now. Nobody is told: this runs while the app starts.
+  private func sortIntoFolders() {
+    for index in kept.folders.indices {
+      for site in kept.folders[index].sites {
+        var ids = items.filter { $0.site == site }.map(\.id)
+        if ids.isEmpty, let home = Collections.home(of: site) { // It was added before anything was saved from it
+          let link = SavedLink(address: home, title: site, site: site)
+          kept.links.append(link)
+          ids = [link.id]
+        }
+        kept.folders[index].items = (kept.folders[index].items ?? []).union(ids)
+      }
+      kept.folders[index].sites = []
+    }
+    write()
+    items = find()
+  }
 
   private func change(_ edit: (inout Kept) -> Void) {
     edit(&kept)
@@ -111,24 +132,24 @@ struct CollectionItem: Equatable, Sendable {
 
   // MARK: Folders and sites
 
-  var folders: [SiteFolder] { kept.folders }
+  var folders: [PageFolder] { kept.folders }
   var last: String? {
     get { kept.last }
     set { if newValue != kept.last { kept.last = newValue; write() } }
   }
 
+  private static func sorted(_ sites: some Sequence<String>) -> [String] { Set(sites).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
   /// All of them, sorted by name.
-  var sites: [String] {
-    Set(items.map(\.site) + kept.sites + kept.folders.flatMap(\.sites)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-  }
-  var looseSites: [String] { sites.filter { folder(of: $0) == nil } }
-  func sites(in folder: SiteFolder) -> [String] { folder.sites.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
-  func folder(of site: String) -> SiteFolder? { kept.folders.first { $0.sites.contains(site) } }
-  func has(_ site: String) -> Bool { items.contains { $0.site == site } || kept.sites.contains(site) || folder(of: site) != nil }
+  var sites: [String] { Collections.sorted(items.map(\.site) + kept.sites) }
+  /// Those that a folder has pages of.
+  func sites(in folder: PageFolder) -> [String] { Collections.sorted(items(in: folder).map(\.site)) }
+  func has(_ site: String) -> Bool { items.contains { $0.site == site } || kept.sites.contains(site) }
   func items(of site: String) -> [CollectionItem] { items.filter { $0.site == site } }
+  func items(in folder: PageFolder) -> [CollectionItem] { items.filter(folder.has) }
+  func folders(of item: CollectionItem) -> [PageFolder] { kept.folders.filter { $0.has(item) } }
 
-  func addFolder(_ name: String = "New Folder") -> String {
-    let new = SiteFolder(name: name)
+  func addFolder(_ name: String = "New Folder", with items: [CollectionItem] = []) -> String {
+    let new = PageFolder(name: String(name.prefix(100)), items: Set(items.map(\.id)))
     change { $0.folders.insert(new, at: 0) }
     return new.id
   }
@@ -138,31 +159,32 @@ struct CollectionItem: Equatable, Sendable {
     if !name.isEmpty { change(id) { $0.name = String(name.prefix(100)) } }
   }
   func setOpen(_ id: String, _ isOpen: Bool) { change(id) { $0.isOpen = isOpen } }
-  private func change(_ id: String, _ edit: (inout SiteFolder) -> Void) {
+  private func change(_ id: String, _ edit: (inout PageFolder) -> Void) {
     change { kept in if let index = kept.folders.firstIndex(where: { $0.id == id }) { edit(&kept.folders[index]) } }
   }
 
-  /// Its sites stay, without a folder.
-  func deleteFolder(_ id: String) {
-    change { kept in
-      kept.sites += kept.folders.first { $0.id == id }?.sites ?? []
-      kept.folders.removeAll { $0.id == id }
+  /// Its pages stay, also in their other folders. Returns what puts it back.
+  @discardableResult func deleteFolder(_ id: String) -> () -> Void {
+    guard let index = kept.folders.firstIndex(where: { $0.id == id }) else { return {} }
+    let old = kept.folders[index]
+    change { $0.folders.remove(at: index) }
+    return { [weak self] in
+      self?.change { kept in if !kept.folders.contains(where: { $0.id == id }) { kept.folders.insert(old, at: min(index, kept.folders.count)) } }
     }
   }
 
-  /// Also adds a site that is new. It is in one folder at most.
-  func move(_ site: String, to id: String?) {
-    change { kept in
-      for index in kept.folders.indices { kept.folders[index].sites.removeAll { $0 == site } }
-      kept.sites.removeAll { $0 == site }
-      if let index = kept.folders.firstIndex(where: { $0.id == id }) {
-        kept.folders[index].sites.append(site)
-        kept.folders[index].isOpen = true
-      } else {
-        kept.sites.append(site)
-      }
-    }
+  /// Their other folders stay as they are.
+  func put(_ items: [CollectionItem], in id: String) { change(id) { $0.items = ($0.items ?? []).union(items.map(\.id)) } }
+
+  /// Only out of this folder. Returns what puts them back.
+  @discardableResult func take(_ items: [CollectionItem], outOf id: String) -> () -> Void {
+    let gone = Set(items.map(\.id)).intersection(folders.first { $0.id == id }?.items ?? [])
+    change(id) { $0.items?.subtract(gone) }
+    return { [weak self] in self?.change(id) { $0.items = ($0.items ?? []).union(gone) } }
   }
+
+  /// Where a site begins.
+  static func home(of site: String) -> URL? { URL(string: site == "youtube.com" ? "https://www.youtube.com/" : "https://\(site)/") }
 
   // MARK: Links
 
@@ -227,24 +249,38 @@ struct CollectionItem: Equatable, Sendable {
     else if known?.video == nil { // Its video may have been saved before there were links
       link.file = looseItem(for: url, shown)?.video?.file.lastPathComponent ?? link.file
     }
+    // A file that had its own card until now brings its folders along.
+    let loose = link.file.flatMap { file in items.first { $0.link == nil && $0.site == link.site && $0.video?.file.lastPathComponent == file }?.id }
     change { kept in
       if let index = kept.links.firstIndex(where: { $0.id == link.id }) { kept.links[index] = link } else { kept.links.append(link) }
+      if let loose {
+        for index in kept.folders.indices where kept.folders[index].items?.remove(loose) != nil { kept.folders[index].items?.insert(link.id) }
+      }
     }
     return link
   }
 
-  /// Removes them, with their files. Returns what puts them back.
+  /// Removes them from everywhere, with their files. Returns what puts them back, also in their folders.
   func delete(_ gone: [CollectionItem]) -> () -> Void {
     let ids = Set(gone.compactMap(\.link?.id))
     for id in ids { downloads.removeValue(forKey: id)?.stop() }
     let back = putInTrash(gone.compactMap(\.video))
-    change { $0.links.removeAll { ids.contains($0.id) } }
+    let places = gone.map { item in (item, folders(of: item).map(\.id)) }
+    change { kept in
+      kept.links.removeAll { ids.contains($0.id) }
+      for index in kept.folders.indices { kept.folders[index].items?.subtract(gone.map(\.id)) }
+    }
     return { [weak self] in
       let names = back()
       self?.change { kept in
         for var link in gone.compactMap(\.link) where !kept.links.contains(where: { $0.id == link.id }) {
           if let file = link.file { link.file = names["\(link.site)/\(file)"] ?? file }
           kept.links.append(link)
+        }
+        for (item, folders) in places {
+          var id = item.id
+          if item.link == nil, let video = item.video, let name = names["\(video.site)/\(video.file.lastPathComponent)"] { id = video.file.deletingLastPathComponent().appendingPathComponent(name).path }
+          for index in kept.folders.indices where folders.contains(kept.folders[index].id) { kept.folders[index].items = (kept.folders[index].items ?? []).union([id]) }
         }
       }
     }
@@ -279,15 +315,11 @@ struct CollectionItem: Equatable, Sendable {
 
   /// Everything of one site, and the site itself.
   func deleteSite(_ site: String) -> () -> Void {
-    let folder = folder(of: site)?.id
-    let back = delete(items(of: site))
-    change { kept in
-      kept.sites.removeAll { $0 == site }
-      for index in kept.folders.indices { kept.folders[index].sites.removeAll { $0 == site } }
-    }
+    let wasKept = kept.sites.contains(site), back = delete(items(of: site))
+    change { $0.sites.removeAll { $0 == site } }
     return { [weak self] in
       back()
-      self?.move(site, to: folder)
+      if wasKept { self?.change { $0.sites.append(site) } }
     }
   }
 

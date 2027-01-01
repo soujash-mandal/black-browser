@@ -284,7 +284,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
 }
 
 /// What menus are made of, so macOS also follows the settings for transparency and contrast.
-@MainActor private func glass(around content: NSView) -> NSView {
+@MainActor func glass(around content: NSView) -> NSView {
   content.autoresizingMask = [.width, .height]
   #if compiler(>=6.2) // Older versions of Xcode don't know it
   if #available(macOS 26, *) {
@@ -350,6 +350,7 @@ final class PanelRow: NSButton, Painted {
     wantsLayer = true
     layer?.cornerRadius = Style.radius
     name.font = .systemFont(ofSize: 13)
+    name.lineBreakMode = .byTruncatingTail
     tagText.font = .systemFont(ofSize: 11)
     self.detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     tagText.stringValue = tag
