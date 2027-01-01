@@ -110,12 +110,8 @@ Drag a bookmark to put it somewhere else in the bar. Click it to open the page, 
 
 Collections have the pages you saved, by site and in your own folders, with the videos you downloaded. **Cmd+J**, or **Collections** in the menu with three dots, shows them in a tab of their own, at `simple-browser://collections`.
 
-<<<<<<< HEAD
 - **Save a page:** click the plus in a circle beside the Collections button, or press Cmd+D. The page is saved, and you can tick the folders it belongs in or type the name of a new one. If you pick none, it is still saved under its site. For a saved page it is a green check mark: click that to change its folders or remove it. A video that you download is saved with its page.
-=======
-- **Save a page:** click the plus in a circle at the right of the address, or press Cmd+D. The page is saved, and you can tick the folders it belongs in or type the name of a new one. If you pick none, it is still saved under its site. The plus is a check mark for a saved page: click that to change its folders or remove it. A video that you download is saved with its page.
 - **All Sites:** the list of your sites starts out hidden. Click **All Sites** to show or hide it. It is hidden again in each new Collections tab.
->>>>>>> 37fdaf8b141a791ee0917b2177d0edddbaca3b1e
 - **Go to a site's collection:** the button with the stack beside the menu, on a site that has one. Anywhere else it opens Collections.
 - **Folders:** a page can be in many folders, and a folder can have pages from many sites. So one video can be in both Music and Movies, and another from the same site only in Education. **Folders** in a card's menu changes them later. Drag a site onto a folder, or use **Add to Folder** in its menu, to add all you saved from it so far. **Add Site** in a folder's menu saves an address there.
 - **Removing:** in a folder, **Remove from** or the Delete key takes a page out of that folder only. **Delete** in its menu removes it everywhere. Deleting a folder keeps its pages. Folders only sort: a video is one file, however many folders it is in.
