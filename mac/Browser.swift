@@ -526,7 +526,7 @@ final class BrowserWindow: NSWindow {
   func showIcon() {
     let shown = row.address.currentEditor()?.string ?? row.address.stringValue, engine = SearchEngine.chosen
     var isSearch = false
-    if let url = active.page.url, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
+    if let url = active.page.url, OwnPage(url) == nil, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
       row.icon.image = icon
     } else {
       let url = typedURL(shown)

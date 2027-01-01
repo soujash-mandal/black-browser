@@ -1,7 +1,7 @@
 import AppKit
 
 /// The saved links: folders and sites on the left, the cards of what is chosen on the right, and a player over both.
-final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableViewDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSTextFieldDelegate {
+final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableViewDelegate, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSTextFieldDelegate {
   private static let sideWidth: CGFloat = 224
   private static let cell = NSUserInterfaceItemIdentifier("card"), header = NSUserInterfaceItemIdentifier("header")
   private static let dragged = NSPasteboard.PasteboardType("local.simple-browser.site")
@@ -16,6 +16,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     var isHeading: Bool { folder == nil && site.isEmpty }
   }
   struct Section: Equatable {
+    let folder: String? // The name of the one that is chosen, which is above the first site
     let site: String
     let items: [CollectionItem]
     let folders: [String] // The others that each item is in, as its card shows them
@@ -129,7 +130,6 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     let size = NSSize(width: card, height: Card.height(for: card))
     if flow.itemSize != size {
       flow.itemSize = size
-      flow.headerReferenceSize = NSSize(width: 0, height: 56)
       flow.invalidateLayout()
     }
     let textWidth = max(0, min(440, scroll.frame.width - 4 * Style.gap))
@@ -172,7 +172,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     let names = folder.map(store.sites) ?? [row?.site].compactMap { $0 }.filter { !$0.isEmpty }
     let new = names.map { site in
       let items = (place.map(store.items(in:)) ?? store.items).filter { $0.site == site }
-      return Section(site: site, items: items, folders: items.map { store.folders(of: $0).filter { $0.id != folder?.id && $0.id != row?.inside }.map(\.name).joined(separator: ", ") })
+      return Section(folder: folder?.name, site: site, items: items, folders: items.map { store.folders(of: $0).filter { $0.id != folder?.id && $0.id != row?.inside }.map(\.name).joined(separator: ", ") })
     }
     if new != sections {
       let selected = item(at: grid.selectionIndexPaths.first)?.id
@@ -514,8 +514,12 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   func collectionView(_ grid: NSCollectionView, viewForSupplementaryElementOfKind kind: String, at path: IndexPath) -> NSView {
     let view = grid.makeSupplementaryView(ofKind: kind, withIdentifier: CollectionsView.header, for: path)
-    (view as? SiteHeader)?.show(sections[path.section])
+    (view as? SiteHeader)?.show(sections[path.section], isFirst: path.section == 0)
     return view
+  }
+
+  func collectionView(_ grid: NSCollectionView, layout: NSCollectionViewLayout, referenceSizeForHeaderInSection section: Int) -> NSSize {
+    NSSize(width: 0, height: 56 + (section == 0 && sections[section].folder != nil ? SiteHeader.titleHeight : 0))
   }
 }
 
@@ -679,25 +683,32 @@ private final class CardGrid: NSCollectionView {
   override func keyDown(with event: NSEvent) { if !onKey(event) { super.keyDown(with: event) } }
 }
 
-/// The site above its cards.
+/// The site above its cards, and the chosen folder above the first one.
 private final class SiteHeader: NSView, NSCollectionViewElement {
+  static let titleHeight: CGFloat = 36
+  private let title = NSTextField(labelWithString: "")
   private let icon = NSImageView(), name = NSTextField(labelWithString: ""), count = NSTextField(labelWithString: "")
   override var isFlipped: Bool { true }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
-    name.font = .systemFont(ofSize: 18, weight: .semibold)
+    title.font = .systemFont(ofSize: 20, weight: .bold)
+    title.textColor = Style.text
+    title.lineBreakMode = .byTruncatingTail
     name.textColor = Style.text
     name.lineBreakMode = .byTruncatingMiddle
     count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     count.textColor = Style.dim
     icon.contentTintColor = Style.dim
     icon.imageScaling = .scaleProportionallyUpOrDown
-    [icon, name, count].forEach(addSubview)
+    [title, icon, name, count].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ section: CollectionsView.Section) {
+  func show(_ section: CollectionsView.Section, isFirst: Bool) {
+    title.stringValue = section.folder ?? ""
+    title.isHidden = !isFirst || section.folder == nil
+    name.font = .systemFont(ofSize: section.folder == nil ? 18 : 14, weight: .semibold)
     icon.image = siteIcon(section.site)
     name.stringValue = section.site
     count.stringValue = "\(section.items.count)"
@@ -706,7 +717,9 @@ private final class SiteHeader: NSView, NSCollectionViewElement {
 
   override func layout() {
     super.layout()
-    let left = 3 * Style.gap, middle: CGFloat = 32
+    let left = 3 * Style.gap, top: CGFloat = 32, middle = title.isHidden ? top : top + SiteHeader.titleHeight
+    let high = title.intrinsicContentSize.height
+    title.frame = NSRect(x: left - 2, y: top - high / 2, width: max(0, bounds.width - 2 * left), height: high)
     icon.frame = NSRect(x: left, y: middle - 10, width: 20, height: 20)
     let size = name.intrinsicContentSize, small = count.intrinsicContentSize, end = ceil(small.width) + 4
     let width = min(ceil(size.width) + 4, max(0, bounds.width - 2 * left - 28 - end - Style.gap))

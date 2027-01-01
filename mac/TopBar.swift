@@ -340,6 +340,7 @@ final class TabView: BarView {
   private var wasJustSelected = false // By the click before this one
   static let least: CGFloat = 36 // Room for the icon
   static let leastSelected: CGFloat = 64 // And for the close button
+  private static let gap = Style.gap / 2 // All around what lights up under the mouse, the same as above the selected tab
   private let shape = CAShapeLayer() // Behind the selected tab
   private let inside = NSView() // For the mouse. The tab itself can't clip, because of its curves, and then macOS takes the whole window for its visible part
 
@@ -371,6 +372,7 @@ final class TabView: BarView {
     icon.contentTintColor = Style.dim
     title.stringValue = text
     self.selected = selected
+    if hovered { needsDisplay = true } // The line beside it may come or go
     if sound.isHidden == hasSound { sound.isHidden = !hasSound; needsLayout = true }
     toolTip = text
     setAccessibilityLabel(hasSound ? "\(text), playing sound" : text)
@@ -396,16 +398,16 @@ final class TabView: BarView {
     let middle = Style.stripHeight / 2 - frame.minY // In line with the window buttons
     close.isHidden = !selected && !hovered || isSmall
     let reach = CloseButton.side + 2 * CloseButton.around
-    close.frame = NSRect(x: bounds.width - 6 - CloseButton.side - CloseButton.around, y: middle - reach / 2, width: reach, height: reach)
+    close.frame = NSRect(x: bounds.width - TabView.gap - 6 - CloseButton.side - CloseButton.around, y: middle - reach / 2, width: reach, height: reach)
     let height = title.intrinsicContentSize.height
-    icon.frame = NSRect(x: isSmall ? ((bounds.width - 16) / 2).rounded(.down) : Style.gap, y: middle - 8, width: 16, height: 16)
+    icon.frame = NSRect(x: isSmall ? ((bounds.width - 16) / 2).rounded(.down) : TabView.gap + Style.gap, y: middle - 8, width: 16, height: 16)
     let left = icon.frame.maxX + Style.gap
     var right = close.frame.minX
     isNarrow = right - left < 40 // Then the sound icon takes the place of the site's icon
     icon.isHidden = isNarrow && !sound.isHidden
     sound.frame = isNarrow ? icon.frame : NSRect(x: right - 18, y: middle - 9, width: 18, height: 18)
     if close.isHidden {
-      right = max(left, bounds.width - Style.gap)
+      right = max(left, bounds.width - TabView.gap - Style.gap)
       if !isNarrow { sound.frame.origin.x = right - 18 }
     }
     if !isNarrow, !sound.isHidden { right = sound.frame.minX - Style.gap / 2 }
@@ -418,8 +420,9 @@ final class TabView: BarView {
   override func draw(_ dirtyRect: NSRect) {
     guard hovered, !selected else { return }
     Style.hover.setFill()
-    let middle = Style.stripHeight / 2 - frame.minY
-    NSBezierPath(roundedRect: NSRect(x: 2, y: middle - Style.control / 2, width: bounds.width - 4, height: Style.control), xRadius: Style.radius, yRadius: Style.radius).fill()
+    let end = line.isHidden ? bounds.width : line.frame.minX
+    let box = NSRect(x: TabView.gap, y: TabView.gap - frame.minY, width: end - 2 * TabView.gap, height: Style.stripHeight - 2 * TabView.gap)
+    NSBezierPath(roundedRect: box, xRadius: Style.radius, yRadius: Style.radius).fill()
   }
 
   override func paint() {
