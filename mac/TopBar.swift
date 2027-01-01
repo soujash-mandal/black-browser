@@ -2,6 +2,7 @@ import AppKit
 
 enum Style {
   static let gap: CGFloat = 8 // Every margin, and every space between controls
+  static let tight: CGFloat = 2 // Between buttons that belong together
   static let control: CGFloat = 28
   static let radius: CGFloat = 8
   static let stripHeight: CGFloat = 40 // The height macOS gives a compact title bar
@@ -13,7 +14,7 @@ enum Style {
   static let field = color(gray(0.09), hex(0xebebed)) // The address
   static let page = color(gray(0.09), .white) // The app's own pages
   static let raised = color(gray(0.18), hex(0xebebed)) // Fields, buttons and cards on those
-  static let ground = color(.black, .white) // An empty tab, and what is behind a web page
+  static let ground = color(gray(0.09), .white) // An empty tab, and what is behind a web page
   static let text = color(gray(0.93), hex(0x1f1f21))
   static let dim = color(gray(0.62), hex(0x616165))
   static let hint = color(.placeholderTextColor, hex(0x616165)) // In an empty field
@@ -311,7 +312,8 @@ final class TabView: BarView {
   var onSelect: () -> Void = {}
   var onClose: () -> Void = {}
   private var close: CloseButton!
-  private var selected = false
+  private var selected = false { didSet { if selected != oldValue { showState() } } }
+  private var hovered = false { didSet { if hovered != oldValue { showState() } } }
   private var isNarrow = false
 
   init() {
@@ -326,6 +328,8 @@ final class TabView: BarView {
     [icon, title, sound, close, line].forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.radioButton)
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    showState()
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -335,15 +339,26 @@ final class TabView: BarView {
     icon.image = image ?? TabView.noIcon
     icon.contentTintColor = Style.dim
     title.stringValue = text
-    title.textColor = selected ? Style.text : Style.dim
-    close.contentTintColor = title.textColor
     self.selected = selected
-    needsDisplay = true
     if sound.isHidden == hasSound { sound.isHidden = !hasSound; needsLayout = true }
     toolTip = text
     setAccessibilityLabel(hasSound ? "\(text), playing sound" : text)
     setAccessibilityValue(selected)
   }
+
+  /// Only the selected tab and the one under the mouse can be closed, so the others have more room for their names.
+  private func showState() {
+    title.textColor = selected || hovered ? Style.text : Style.dim
+    close.contentTintColor = title.textColor
+    close.isHidden = !selected && !hovered
+    needsLayout = true
+    needsDisplay = true
+  }
+
+  /// Also after the tabs have moved under a mouse that stands still.
+  func findMouse() { hovered = NSApp.isActive && window.map { visibleRect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false }
+  override func mouseEntered(with event: NSEvent) { hovered = true }
+  override func mouseExited(with event: NSEvent) { hovered = false }
 
   override func layout() {
     super.layout()
@@ -357,13 +372,23 @@ final class TabView: BarView {
     isNarrow = right - left < 40 // Then the sound icon takes the place of the site's icon
     icon.isHidden = isNarrow && !sound.isHidden
     sound.frame = isNarrow ? icon.frame : NSRect(x: right - 18, y: middle - 9, width: 18, height: 18)
+    if close.isHidden {
+      right = max(left, bounds.width - Style.gap)
+      if !isNarrow { sound.frame.origin.x = right - 18 }
+    }
     if !isNarrow, !sound.isHidden { right = sound.frame.minX - Style.gap / 2 }
     title.frame = NSRect(x: left, y: middle - height / 2, width: max(0, right - left), height: height)
+    title.isHidden = title.frame.width < 12 // Not half a letter
     line.frame = NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard selected else { return }
+    guard selected else {
+      guard hovered else { return }
+      Style.hover.setFill()
+      let middle = Style.stripHeight / 2 - frame.minY
+      return NSBezierPath(roundedRect: NSRect(x: 2, y: middle - Style.control / 2, width: bounds.width - 4, height: Style.control), xRadius: Style.radius, yRadius: Style.radius).fill()
+    }
     // Round only at the top: the lower corners fall outside the tab, so it runs straight into the address row.
     var shape = bounds
     shape.size.height += Style.radius
@@ -378,7 +403,7 @@ final class TabView: BarView {
   private func isOnClose(_ event: NSEvent) -> Bool { close.frame.contains(convert(event.locationInWindow, from: nil)) }
   override func mouseDown(with event: NSEvent) {
     strip?.press(self, event)
-    close.pressed = isNarrow && isOnClose(event)
+    close.pressed = isNarrow && !close.isHidden && isOnClose(event)
     if !close.pressed { onSelect() }
   }
   override func mouseDragged(with event: NSEvent) {
@@ -478,6 +503,7 @@ final class TabStrip: BarView {
       let old = tab.frame.minX
       tab.frame = NSRect(x: place(of: tab, at: index), y: Style.gap / 2, width: width, height: Style.stripHeight - Style.gap / 2)
       tab.needsLayout = true
+      if held == nil { tab.findMouse() }
       guard slides, held?.tab !== tab, old != tab.frame.minX, !ReloadButton.reduceMotion else { continue }
       let slide = CABasicAnimation(keyPath: "position.x") // From where it was. The tab itself is in its new place at once
       slide.fromValue = old - tab.frame.minX
@@ -504,11 +530,35 @@ private final class FieldIcon: NSImageView {
   override func mouseDown(with event: NSEvent) { sendAction(action, to: target) }
 }
 
+/// While nobody types in it, the site's name stands out from the rest of the address. The text itself stays whole, also for copying.
+private final class AddressCell: NSTextFieldCell {
+  override func drawInterior(withFrame frame: NSRect, in view: NSView) {
+    guard (view as? NSTextField)?.currentEditor() == nil, let text = AddressCell.shown(stringValue) else { return super.drawInterior(withFrame: frame, in: view) }
+    text.draw(with: titleRect(forBounds: frame).insetBy(dx: 2, dy: 0), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) // macOS leaves 2 points beside the text too
+  }
+
+  /// Nothing if it is not the address of a website.
+  static func shown(_ address: String) -> NSAttributedString? {
+    guard let parts = URLComponents(string: address), ["http", "https"].contains(parts.scheme), parts.string == address, var host = parts.rangeOfHost, !host.isEmpty else { return nil }
+    if address[host].hasPrefix("www.") { host = address.index(host.lowerBound, offsetBy: 4)..<host.upperBound }
+    let line = NSMutableParagraphStyle()
+    line.lineBreakMode = .byTruncatingTail
+    let text = NSMutableAttributedString(string: address, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.dim, .paragraphStyle: line])
+    text.addAttribute(.foregroundColor, value: Style.text, range: NSRange(host, in: address))
+    if parts.scheme == "https" { text.deleteCharacters(in: NSRange(location: 0, length: 8)) } // One without encryption keeps its http://
+    return text
+  }
+}
+
+private final class AddressField: NSTextField {
+  override class var cellClass: AnyClass? { get { AddressCell.self } set {} }
+}
+
 /// Back, forward, reload, the address, what can be done with the page, and the menu.
 final class AddressRow: BarView {
   let back, forward: IconButton
   let reload: ReloadButton
-  let address = NSTextField()
+  let address: NSTextField = AddressField()
   let menuButton: MenuButton
   let video: OpenerButton, download: DownloadButton, save, collection: IconButton
   private var wanted: [IconButton] = [] // Those that the page has a use for
@@ -544,7 +594,8 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    [back, forward, reload, field, video, download, save, collection, menuButton, under].forEach(addSubview)
+    [video, download, save, collection].forEach { $0.contentTintColor = Style.dim }
+    [back, forward, reload, field, video, download, save, collection, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -575,23 +626,25 @@ final class AddressRow: BarView {
     var x = Style.gap
     for button in [back, forward, reload] as [NSButton] {
       button.frame.origin = NSPoint(x: x, y: Style.gap)
-      x += Style.control + Style.gap
+      x += Style.control + Style.tight
     }
+    x += Style.gap - Style.tight
     menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: Style.gap)
     let height = address.intrinsicContentSize.height
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
-    var right = menuButton.frame.minX - Style.gap
-    let step = Style.control + Style.gap, count = max(0, Int((right - x - 160) / step))
+    let end = menuButton.frame.minX - Style.gap
+    var right = end
+    let count = max(0, Int((end - x - 160) / Style.control))
     let shown = [download, save, video, collection].filter(wanted.contains).prefix(count)
     for button in [collection, save, download, video] {
       button.isHidden = !shown.contains(button)
       if button.isHidden { continue }
       button.frame.origin = NSPoint(x: right - Style.control, y: Style.gap)
-      right -= step
+      right -= Style.control
     }
-    field.frame = NSRect(x: x, y: Style.gap, width: max(0, right - x), height: Style.control)
+    field.frame = NSRect(x: x, y: Style.gap, width: max(0, end - x), height: Style.control)
     icon.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16)
     let start = icon.frame.maxX + Style.gap
-    address.frame = NSRect(x: start, y: (Style.control - height) / 2, width: max(0, field.frame.width - start - Style.gap), height: height)
+    address.frame = NSRect(x: start, y: (Style.control - height) / 2, width: max(0, right - x - start - Style.gap), height: height)
   }
 }

@@ -86,6 +86,8 @@ final class BrowserWindow: NSWindow {
   let content = ColorView(Style.ground)
   let message = NSTextField(wrappingLabelWithString: "")
   let logo = LogoView() // In the middle of an empty tab
+  private let shortcuts = Shortcuts() // Below it
+  private var logoMiddle: NSLayoutConstraint!
   private(set) var strip: TabStrip!
   private(set) var row: AddressRow!
   private(set) var tabs: [Tab] = []
@@ -127,15 +129,26 @@ final class BrowserWindow: NSWindow {
     logo.onClick = { [weak self] in self?.focusAddress(nil) }
     logo.translatesAutoresizingMaskIntoConstraints = false
     content.addSubview(logo)
+    shortcuts.onOpen = { [weak self] url, event in
+      guard let self else { return }
+      if event?.modifierFlags.contains(.command) == true || event?.type == .otherMouseUp { openTab(url, from: active, inFront: event?.modifierFlags.contains(.shift) == true) } else { open(url) }
+    }
+    shortcuts.translatesAutoresizingMaskIntoConstraints = false
+    content.addSubview(shortcuts)
+    logoMiddle = logo.centerYAnchor.constraint(equalTo: content.centerYAnchor)
     window.contentView = content
     NSLayoutConstraint.activate([
       message.centerXAnchor.constraint(equalTo: content.centerXAnchor),
       message.topAnchor.constraint(equalTo: content.topAnchor, constant: 96),
       message.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -48),
       logo.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-      logo.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+      logoMiddle,
       logo.widthAnchor.constraint(equalToConstant: LogoView.size.width),
       logo.heightAnchor.constraint(equalToConstant: LogoView.size.height),
+      shortcuts.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: Shortcuts.above),
+      shortcuts.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+      shortcuts.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+      shortcuts.heightAnchor.constraint(equalToConstant: Shortcuts.size.height),
     ])
     if let other, !other.styleMask.contains(.fullScreen) {
       window.setFrame(other.frame.offsetBy(dx: 30, dy: -30), display: false)
@@ -322,6 +335,7 @@ final class BrowserWindow: NSWindow {
     window.title = active.view.title.stringValue
     message.stringValue = active.error
     logo.isHidden = !active.isEmpty || !active.error.isEmpty
+    showShortcuts()
     row.back.isEnabled = active.page.canGoBack || player != nil
     row.forward.isEnabled = active.page.canGoForward
     row.reload.isEnabled = canReload
@@ -331,6 +345,13 @@ final class BrowserWindow: NSWindow {
     }
     showIcon()
     showVideoTools()
+  }
+
+  private func showShortcuts() {
+    shortcuts.isHidden = logo.isHidden
+    if logo.isHidden { return }
+    shortcuts.show(Collections.shared.latestSites(Shortcuts.most))
+    logoMiddle.constant = shortcuts.isEmpty ? 0 : -(Shortcuts.above + Shortcuts.size.height) / 2 // The two together are in the middle
   }
 
   // MARK: The app's own pages
@@ -463,6 +484,7 @@ final class BrowserWindow: NSWindow {
 
   @objc private func collectionsChanged() {
     for tab in tabs { tab.download.forgetLostFile(); findPicture(for: tab) }
+    showShortcuts()
     showVideoTools()
   }
 

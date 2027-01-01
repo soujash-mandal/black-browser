@@ -2,7 +2,7 @@ import AppKit
 
 /// The app's logo in the middle of an empty tab: a globe that pops up, then an S cuts through it. A click on it goes to the address field.
 final class LogoView: ColorView {
-  static let size = NSSize(width: 200, height: 200)
+  static let size = NSSize(width: 104, height: 104)
   var onClick: () -> Void = {}
   private let globe = CAGradientLayer()
   private let cut = CAShapeLayer()
@@ -25,9 +25,9 @@ final class LogoView: ColorView {
     globe.position = middle
     globe.cornerRadius = middle.x
     globe.masksToBounds = true
-    cut.path = LogoView.path(middle, bend: 21.3, reach: middle.x)
+    cut.path = LogoView.path(middle, bend: 11.1, reach: middle.x)
     cut.fillColor = nil
-    cut.lineWidth = 22
+    cut.lineWidth = 11.4
     globe.addSublayer(cut)
     layer?.addSublayer(globe)
     setAccessibilityElement(false)

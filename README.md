@@ -14,7 +14,7 @@ mac/build.sh
 open "mac/build/Simple Browser.app"
 ```
 
-It starts empty. Type a web address, such as `example.com`, or words to search for with [DuckDuckGo](https://duckduckgo.com), and press Return. Its logo shows in the address bar when what you type is a search. There is no home page. A speaker on a tab shows that it is playing sound.
+It starts empty. Type a web address, such as `example.com`, or words to search for with [DuckDuckGo](https://duckduckgo.com), and press Return. Its logo shows in the address bar when what you type is a search. There is no home page, but an empty tab shows the last sites you saved to Collections. Click one to open it. A speaker on a tab shows that it is playing sound.
 
 | Shortcut | Action |
 | --- | --- |
@@ -82,7 +82,7 @@ If a site doesn't work, turn off **View > Block Ads on This Site**. That is reme
 
 ## Video tools
 
-Two buttons show at the right of the address while the page has a video. The one with a play symbol has the speed and the floating video, the one with an arrow the download:
+Two buttons show at the right end of the address bar while the page has a video. The one with a play symbol has the speed and the floating video, the one with an arrow the download:
 
 - **Speed:** from 0.25× to 3×. It stays for the next videos on the same page.
 - **Float on Top:** a small window that stays above other tabs and apps.

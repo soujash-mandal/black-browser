@@ -164,6 +164,19 @@ struct CollectionItem: Equatable, Sendable {
     }
   }
 
+  /// The sites with the latest links, for an empty tab, and where each begins.
+  func latestSites(_ most: Int) -> [(site: String, home: URL)] {
+    var found: [(site: String, home: URL)] = []
+    for link in items.lazy.compactMap(\.link) where !found.contains(where: { $0.site == link.site }) {
+      var parts = URLComponents()
+      (parts.scheme, parts.percentEncodedHost, parts.port, parts.path) = (link.address.scheme, link.address.host(percentEncoded: true), link.address.port, "/")
+      guard let home = link.site == "youtube.com" ? URL(string: "https://www.youtube.com/") : parts.url, VideoDownload.isWeb(home) else { continue } // Its links can be to youtu.be
+      found.append((link.site, home))
+      if found.count == most { break }
+    }
+    return found
+  }
+
   // MARK: Links
 
   /// The address without what only tells where someone came from.
