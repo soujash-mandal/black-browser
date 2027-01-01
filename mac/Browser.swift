@@ -159,6 +159,7 @@ final class BrowserWindow: NSWindow {
     window.makeKeyAndOrderFront(nil)
     NotificationCenter.default.addObserver(self, selector: #selector(collectionsChanged), name: Collections.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(adsChanged), name: AdBlocker.changed, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(searchEngineChanged), name: SearchEngine.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(showVideoTools), name: Collections.progress, object: nil)
     newTab(nil)
   }
@@ -492,15 +493,21 @@ final class BrowserWindow: NSWindow {
 
   /// The icon at the start of the address field belongs to the address that is in it. An empty field and a search have the search engine's logo.
   func showIcon() {
-    let shown = row.address.currentEditor()?.string ?? row.address.stringValue
+    let shown = row.address.currentEditor()?.string ?? row.address.stringValue, engine = SearchEngine.chosen
+    var isSearch = false
     if let url = active.page.url, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
       row.icon.image = icon
     } else {
       let url = typedURL(shown)
-      let isSearch = url?.absoluteString.hasPrefix(Browser.searchEngine) ?? true
-      row.icon.image = OwnPage(url)?.icon ?? (isSearch ? Browser.searchLogo : SiteIcon.known(for: url))
+      isSearch = url?.absoluteString.hasPrefix(engine.address) ?? true
+      row.icon.image = OwnPage(url)?.icon ?? (isSearch ? engine.logo : SiteIcon.known(for: url))
     }
-    row.icon.toolTip = row.icon.image === Browser.searchLogo ? "Searches with DuckDuckGo" : nil
+    row.icon.toolTip = isSearch ? "Searches with \(engine.title)" : nil
+  }
+
+  @objc private func searchEngineChanged() {
+    row.showEngine()
+    showIcon()
   }
 
   /// What the address field stands for: an address, or else a search. Nothing if it is empty.
@@ -536,19 +543,10 @@ final class BrowserWindow: NSWindow {
     active.page.load(URLRequest(url: url))
   }
 
-  private static let searchEngine = "https://duckduckgo.com/?q=" // The text goes at the end
-
-  /// Comes with the app, so it is there at once and no site is asked for it.
-  static let searchLogo: NSImage? = {
-    let image = Bundle.main.url(forResource: "duckduckgo", withExtension: "png").flatMap(NSImage.init)
-    image?.size = NSSize(width: 16, height: 16)
-    return image
-  }()
-
   static func search(for text: String) -> URL? {
     let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~") // All else is encoded, also + and &
     guard !text.isEmpty, let query = text.addingPercentEncoding(withAllowedCharacters: plain) else { return nil }
-    return URL(string: searchEngine + query)
+    return URL(string: SearchEngine.chosen.address + query)
   }
 
   /// For the address field, where a plain word is a search. It is an address with a dot, a port or a slash after it.

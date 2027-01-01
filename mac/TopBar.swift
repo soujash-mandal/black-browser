@@ -577,7 +577,7 @@ final class AddressRow: BarView {
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
-    address.placeholderAttributedString = Style.hint("Search with DuckDuckGo or enter an address")
+    showEngine()
     address.setAccessibilityLabel("Search or web address")
     address.font = .systemFont(ofSize: 13)
     address.textColor = Style.text
@@ -598,6 +598,8 @@ final class AddressRow: BarView {
     [back, forward, reload, field, video, download, save, collection, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  func showEngine() { address.placeholderAttributedString = Style.hint("Search with \(SearchEngine.chosen.title) or enter an address") }
 
   func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?) {
     let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (self.collection, collection != nil)].filter(\.1).map(\.0)

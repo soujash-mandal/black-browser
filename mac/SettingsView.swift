@@ -14,6 +14,7 @@ final class SettingsView: BarView, OwnView {
   private let all = BarView()
   private var groups: [SettingsGroup] = []
   private let theme = ThemeControl()
+  private let engine = EngineControl()
   private var state: State?
   private var clock: Timer?
 
@@ -26,7 +27,7 @@ final class SettingsView: BarView, OwnView {
     scroll.automaticallyAdjustsContentInsets = false
     addSubview(scroll)
     let center = NotificationCenter.default
-    for name in [Theme.changed, AdBlocker.changed, NSApplication.didBecomeActiveNotification] { center.addObserver(self, selector: #selector(refresh), name: name, object: nil) }
+    for name in [Theme.changed, SearchEngine.changed, AdBlocker.changed, NSApplication.didBecomeActiveNotification] { center.addObserver(self, selector: #selector(refresh), name: name, object: nil) }
     refresh()
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -49,6 +50,7 @@ final class SettingsView: BarView, OwnView {
   @objc func refresh() {
     if isHidden { return } // In a tab at the back. It catches up when it is shown
     theme.show()
+    engine.show()
     let new = State(sites: AdBlocker.sitesWithAds, update: Update.waiting?.name, hasToWait: Update.hasToWait)
     guard new != state else { return }
     state = new
@@ -72,6 +74,7 @@ final class SettingsView: BarView, OwnView {
     }
     return [
       SettingsGroup("Appearance", [SettingsRow("Theme", "", theme)]),
+      SettingsGroup("Search", [SettingsRow("Search engine", "Words you type in the address bar go to it when you press Return.", engine)]),
       SettingsGroup("Ads", sites.isEmpty ? [SettingsRow("Ads are blocked on every site.")] : sites,
                     note: "To show ads on a site, open it and turn off Block Ads on This Site in the menu." + (sites.isEmpty ? "" : " Pages that are open change when you reload them.")),
       SettingsGroup("Downloads", [
@@ -212,6 +215,29 @@ private final class ThemeControl: NSSegmentedControl {
     selectedSegment = min(segmentCount - 1, max(0, selectedSegment + (event.keyCode == 123 ? -1 : 1)))
     picked()
   }
+}
+
+/// The search engines, each with its logo.
+private final class EngineControl: NSPopUpButton {
+  init() {
+    super.init(frame: .zero, pullsDown: false)
+    for engine in SearchEngine.allCases {
+      addItem(withTitle: engine.title)
+      lastItem?.image = engine.logo
+    }
+    target = self
+    action = #selector(picked)
+    cell?.setAccessibilityLabel("Search engine") // VoiceOver reads the cell, not the button
+    show()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  func show() { selectItem(at: SearchEngine.allCases.firstIndex(of: .chosen) ?? 0) }
+  @objc private func picked() { SearchEngine.chosen = SearchEngine.allCases[indexOfSelectedItem] }
+
+  override var acceptsFirstResponder: Bool { true }
+  override var canBecomeKeyView: Bool { true }
+  override func becomeFirstResponder() -> Bool { scrollToVisible(bounds.insetBy(dx: 0, dy: -60)); return super.becomeFirstResponder() }
 }
 
 /// A button with text, for the app's own pages.
