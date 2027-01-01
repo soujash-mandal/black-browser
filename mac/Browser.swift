@@ -114,6 +114,7 @@ final class BrowserWindow: NSWindow {
     window.toolbar = NSToolbar() // Empty: it keeps the title bar on screen in full screen
 
     strip = TabStrip(self, window: window)
+    strip.onMove = { [weak self] in self?.moveTab($0, to: $1) }
     row = AddressRow(self)
     // Both rows are part of the title bar, so macOS keeps them together in full screen.
     addToTitleBar(strip, .right, Style.stripHeight)
@@ -266,6 +267,12 @@ final class BrowserWindow: NSWindow {
     tab.page.removeFromSuperview() // The last thing that holds on to the page, so this also stops its sound
     strip.tabs = tabs.map(\.view)
     if tab === active { select(tabs[min(index, tabs.count - 1)]) } else { update() }
+  }
+
+  private func moveTab(_ from: Int, to: Int) {
+    tabs.insert(tabs.remove(at: from), at: to)
+    strip.tabs = tabs.map(\.view)
+    update()
   }
 
   @objc func closeTab(_ sender: Any?) { close(active) }
@@ -891,6 +898,7 @@ final class BrowserWindow: NSWindow {
   func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide() }
 
   func windowDidResize(_ notification: Notification) {
+    strip?.drop() // macOS no longer tells a tab when the mouse is let go
     suggestions.hide()
     panel.hide()
     fitBars()

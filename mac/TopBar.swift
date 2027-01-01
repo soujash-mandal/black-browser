@@ -312,6 +312,7 @@ final class TabView: BarView {
   var onClose: () -> Void = {}
   private var close: CloseButton!
   private var selected = false
+  private var isNarrow = false
 
   init() {
     super.init()
@@ -353,7 +354,7 @@ final class TabView: BarView {
     icon.frame = NSRect(x: Style.gap, y: middle - 8, width: 16, height: 16)
     let left = icon.frame.maxX + Style.gap
     var right = close.frame.minX
-    let isNarrow = right - left < 40 // Then the sound icon takes the place of the site's icon
+    isNarrow = right - left < 40 // Then the sound icon takes the place of the site's icon
     icon.isHidden = isNarrow && !sound.isHidden
     sound.frame = isNarrow ? icon.frame : NSRect(x: right - 18, y: middle - 9, width: 18, height: 18)
     if !isNarrow, !sound.isHidden { right = sound.frame.minX - Style.gap / 2 }
@@ -372,15 +373,42 @@ final class TabView: BarView {
 
   override var mouseDownCanMoveWindow: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : close.hitTest(convert(point, from: superview)) ?? self }
-  override func mouseDown(with event: NSEvent) { onSelect() }
+  /// The close button takes up most of a narrow tab, so there it only closes the tab if the mouse doesn't drag it.
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : (isNarrow ? nil : close.hitTest(convert(point, from: superview))) ?? self }
+  private func isOnClose(_ event: NSEvent) -> Bool { close.frame.contains(convert(event.locationInWindow, from: nil)) }
+  override func mouseDown(with event: NSEvent) {
+    strip?.press(self, event)
+    close.pressed = isNarrow && isOnClose(event)
+    if !close.pressed { onSelect() }
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard strip?.drag(event) == true, close.pressed else { return }
+    close.pressed = false
+    onSelect()
+  }
+  override func mouseUp(with event: NSEvent) {
+    strip?.drop()
+    guard close.pressed else { return }
+    close.pressed = false
+    if isOnClose(event) { onClose() }
+  }
+  private var strip: TabStrip? { superview as? TabStrip }
   override func accessibilityPerformPress() -> Bool { onSelect(); return true }
   @objc private func closeClicked() { onClose() }
 }
 
 /// The row of tabs. It fills the title bar, behind the red, yellow and green buttons.
 final class TabStrip: BarView {
-  var tabs: [TabView] = [] { didSet { oldValue.filter { !tabs.contains($0) }.forEach { $0.removeFromSuperview() }; tabs.forEach(addSubview); needsLayout = true } }
+  var tabs: [TabView] = [] {
+    didSet {
+      oldValue.filter { !tabs.contains($0) }.forEach { $0.removeFromSuperview() }
+      tabs.filter { $0.superview !== self }.forEach(addSubview)
+      if let held, !tabs.contains(held.tab) { self.held = nil } // It closed while it was dragged
+      needsLayout = true
+    }
+  }
+  var onMove: (_ from: Int, _ to: Int) -> Void = { _, _ in }
+  private var held: (tab: TabView, grip: CGFloat, start: CGFloat, mouse: CGFloat?)? // The tab under the mouse, how far along it that is, and where the mouse is once it drags
   let plus: IconButton
   /// macOS hides a window's own buttons in full screen. These are real ones too, and take their place there.
   let fullScreenButtons: [NSButton]
@@ -403,15 +431,68 @@ final class TabStrip: BarView {
   }
   required init?(coder: NSCoder) { fatalError() }
 
+  private var left: CGFloat { fullScreenButtons[2].frame.maxX + Style.gap }
+  private var tabWidth: CGFloat { min(220, floor((bounds.width - left - Style.control - 2 * Style.gap) / CGFloat(max(1, tabs.count)))) }
+
+  func press(_ tab: TabView, _ event: NSEvent) {
+    drop() // In case macOS kept the end of the last one to itself
+    let x = convert(event.locationInWindow, from: nil).x
+    held = (tab, (x - tab.frame.minX) / max(1, tab.frame.width), x, nil)
+  }
+
+  /// The tab follows the mouse, and the others make room for it. False while it is still a click.
+  func drag(_ event: NSEvent) -> Bool {
+    guard let held, let from = tabs.firstIndex(of: held.tab) else { return false }
+    let x = convert(event.locationInWindow, from: nil).x
+    if held.mouse == nil {
+      guard abs(x - held.start) > 4 else { return false }
+      addSubview(held.tab) // Above the others
+    }
+    self.held?.mouse = x
+    let to = Int(((place(of: held.tab, at: from) - left) / max(1, tabWidth)).rounded())
+    if to != from { onMove(from, to) }
+    arrange(slides: to != from)
+    return true
+  }
+
+  func drop() {
+    guard let held else { return }
+    self.held = nil
+    guard held.mouse != nil else { return }
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak self] in // Once it has settled, back in order for VoiceOver
+      if let self, self.held == nil { tabs.forEach(addSubview) }
+    }
+    arrange(slides: true)
+    CATransaction.commit()
+  }
+
+  private func place(of tab: TabView, at index: Int) -> CGFloat {
+    guard let held, held.tab === tab, let mouse = held.mouse else { return left + CGFloat(index) * tabWidth }
+    return min(max((mouse - held.grip * tabWidth).rounded(), left), left + CGFloat(tabs.count - 1) * tabWidth)
+  }
+
+  private func arrange(slides: Bool = false) {
+    let width = tabWidth
+    for (index, tab) in tabs.enumerated() {
+      let old = tab.frame.minX
+      tab.frame = NSRect(x: place(of: tab, at: index), y: Style.gap / 2, width: width, height: Style.stripHeight - Style.gap / 2)
+      tab.needsLayout = true
+      guard slides, held?.tab !== tab, old != tab.frame.minX, !ReloadButton.reduceMotion else { continue }
+      let slide = CABasicAnimation(keyPath: "position.x") // From where it was. The tab itself is in its new place at once
+      slide.fromValue = old - tab.frame.minX
+      slide.toValue = 0
+      slide.isAdditive = true // So a slide that is still going runs on smoothly
+      slide.duration = 0.15
+      slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      tab.layer?.add(slide, forKey: nil)
+    }
+  }
+
   override func layout() {
     super.layout()
-    let left = fullScreenButtons[2].frame.maxX + Style.gap
-    let room = bounds.width - left - Style.control - 2 * Style.gap
-    let width = min(220, floor(room / CGFloat(max(1, tabs.count))))
-    for (index, tab) in tabs.enumerated() {
-      tab.frame = NSRect(x: left + CGFloat(index) * width, y: Style.gap / 2, width: width, height: Style.stripHeight - Style.gap / 2)
-      tab.needsLayout = true
-    }
+    let width = tabWidth
+    arrange()
     plus.frame.origin = NSPoint(x: left + CGFloat(tabs.count) * width + Style.gap, y: (Style.stripHeight - Style.control) / 2)
   }
 }
