@@ -32,6 +32,7 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | Cmd+Y | History |
 | Cmd+J | Collections |
 | Cmd+D | Save the page to its collection |
+| Cmd+Shift+D | Bookmark the page, or remove its bookmark |
 | Cmd+, | Settings |
 | Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
@@ -96,6 +97,12 @@ The shortcuts work in the panels, and after you click the page, but not while yo
 Downloads need [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg: `brew install yt-dlp ffmpeg`. It works on the sites that yt-dlp knows, and on most others by the video's own address. Live and copy-protected videos can't be saved.
 yt-dlp gets the addresses of the page and its video, but not your sign-ins, so videos that need an account can't be saved either.
 Save only videos that you have the right to save.
+
+## Bookmarks
+
+Click the star at the right of the address to keep a page in the bar below it. Click the star again to remove it. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark.
+
+Drag a bookmark to put it somewhere else in the bar. Click it to open the page, or Cmd+click to open it in a new tab. Right-click it to rename or remove it. With many bookmarks the names get shorter, and those that don't fit are behind the arrows at the end. The list is kept in a file on this Mac.
 
 ## Collections
 

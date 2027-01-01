@@ -135,6 +135,20 @@ class IconButton: NSButton, Painted {
   override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
 }
 
+extension NSView {
+  /// Moves here from where it was. The view itself is in its new place at once.
+  func slide(from old: CGFloat) {
+    guard old != frame.minX, !ReloadButton.reduceMotion else { return }
+    let slide = CABasicAnimation(keyPath: "position.x")
+    slide.fromValue = old - frame.minX
+    slide.toValue = 0
+    slide.isAdditive = true // So a slide that is still going runs on smoothly
+    slide.duration = 0.15
+    slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    layer?.add(slide, forKey: nil)
+  }
+}
+
 /// An arrow that turns while the page loads, when a click stops the load instead.
 /// It is drawn here, because Apple's symbol is not centred on its circle and would wobble.
 final class ReloadButton: IconButton {
@@ -504,14 +518,7 @@ final class TabStrip: BarView {
       tab.frame = NSRect(x: place(of: tab, at: index), y: Style.gap / 2, width: width, height: Style.stripHeight - Style.gap / 2)
       tab.needsLayout = true
       if held == nil { tab.findMouse() }
-      guard slides, held?.tab !== tab, old != tab.frame.minX, !ReloadButton.reduceMotion else { continue }
-      let slide = CABasicAnimation(keyPath: "position.x") // From where it was. The tab itself is in its new place at once
-      slide.fromValue = old - tab.frame.minX
-      slide.toValue = 0
-      slide.isAdditive = true // So a slide that is still going runs on smoothly
-      slide.duration = 0.15
-      slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
-      tab.layer?.add(slide, forKey: nil)
+      if slides, held?.tab !== tab { tab.slide(from: old) }
     }
   }
 
@@ -560,10 +567,10 @@ final class AddressRow: BarView {
   let reload: ReloadButton
   let address: NSTextField = AddressField()
   let menuButton: MenuButton
-  let video: OpenerButton, download: DownloadButton, save, collection: IconButton
+  let video: OpenerButton, download: DownloadButton, save, collection, star: IconButton
   private var wanted: [IconButton] = [] // Those that the page has a use for
   let field = BarView(Style.field)
-  private let under = BarView(Style.under)
+  let under = BarView(Style.under) // Not while the bookmarks are below
   let icon: NSImageView = FieldIcon() // The site's or the search engine's, at the start of the field
 
   init(_ browser: Browser) {
@@ -575,6 +582,7 @@ final class AddressRow: BarView {
     download = DownloadButton(browser, #selector(Browser.openDownload(_:)))
     save = IconButton("plus.circle", "Save to Collection (⌘D)", browser, #selector(Browser.savePage(_:)))
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
+    star = IconButton("star", "Bookmark This Page (⇧⌘D)", browser, #selector(Browser.toggleBookmark(_:)))
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
     showEngine()
@@ -594,21 +602,27 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    [video, download, save, collection].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, field, video, download, save, collection, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    [video, download, save, collection, star].forEach { $0.contentTintColor = Style.dim }
+    [back, forward, reload, field, video, download, save, collection, star, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
   func showEngine() { address.placeholderAttributedString = Style.hint("Search with \(SearchEngine.chosen.title) or enter an address") }
 
-  func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?) {
-    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (self.collection, collection != nil)].filter(\.1).map(\.0)
+  func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?, isMarked: Bool) {
+    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (self.collection, collection != nil), (star, save)].filter(\.1).map(\.0)
     if new != wanted { wanted = new; needsLayout = true }
     let label = isSaved ? "Saved to Collection (⌘D)" : "Save to Collection (⌘D)"
     if self.save.toolTip != label {
       self.save.toolTip = label
       self.save.image = NSImage(systemSymbolName: isSaved ? "checkmark.circle.fill" : "plus.circle", accessibilityDescription: label)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
       self.save.setAccessibilityLabel(label)
+    }
+    let mark = isMarked ? "Remove Bookmark (⇧⌘D)" : "Bookmark This Page (⇧⌘D)"
+    if star.toolTip != mark {
+      star.toolTip = mark
+      star.image = NSImage(systemSymbolName: isMarked ? "star.fill" : "star", accessibilityDescription: mark)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+      star.setAccessibilityLabel(mark)
     }
     if let collection { self.collection.toolTip = "Go to \(collection) in Collections" }
   }
@@ -637,8 +651,8 @@ final class AddressRow: BarView {
     let end = menuButton.frame.minX - Style.gap
     var right = end
     let count = max(0, Int((end - x - 160) / Style.control))
-    let shown = [download, save, video, collection].filter(wanted.contains).prefix(count)
-    for button in [collection, save, download, video] {
+    let shown = [download, save, star, video, collection].filter(wanted.contains).prefix(count)
+    for button in [star, collection, save, download, video] {
       button.isHidden = !shown.contains(button)
       if button.isHidden { continue }
       button.frame.origin = NSPoint(x: right - Style.control, y: Style.gap)

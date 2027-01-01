@@ -90,6 +90,8 @@ final class BrowserWindow: NSWindow {
   private var logoMiddle: NSLayoutConstraint!
   private(set) var strip: TabStrip!
   private(set) var row: AddressRow!
+  let bookmarks = BookmarksBar()
+  private var bookmarksPlace: NSTitlebarAccessoryViewController!
   private(set) var tabs: [Tab] = []
   private(set) var active: Tab!
   var onClose: () -> Void = {}
@@ -118,9 +120,14 @@ final class BrowserWindow: NSWindow {
     strip = TabStrip(self, window: window)
     strip.onMove = { [weak self] in self?.moveTab($0, to: $1) }
     row = AddressRow(self)
-    // Both rows are part of the title bar, so macOS keeps them together in full screen.
+    bookmarks.onOpen = { [weak self] in self?.openBookmark($0, $1) }
+    bookmarks.onMove = { Bookmarks.shared.move($0, to: $1) }
+    bookmarks.makeMenu = { [weak self] in self?.bookmarkMenu($0) }
+    // The rows are part of the title bar, so macOS keeps them together in full screen.
     addToTitleBar(strip, .right, Style.stripHeight)
     addToTitleBar(row, .bottom, Style.rowHeight)
+    bookmarksPlace = addToTitleBar(bookmarks, .bottom, BookmarksBar.height)
+    showBookmarks()
 
     message.alignment = .center
     message.textColor = Style.dim
@@ -158,13 +165,14 @@ final class BrowserWindow: NSWindow {
     suggestions.onPick = { [weak self] in self?.open($0.url) }
     window.makeKeyAndOrderFront(nil)
     NotificationCenter.default.addObserver(self, selector: #selector(collectionsChanged), name: Collections.changed, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(bookmarksChanged), name: Bookmarks.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(adsChanged), name: AdBlocker.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(searchEngineChanged), name: SearchEngine.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(showVideoTools), name: Collections.progress, object: nil)
     newTab(nil)
   }
 
-  private func addToTitleBar(_ view: NSView, _ side: NSLayoutConstraint.Attribute, _ height: CGFloat) {
+  @discardableResult private func addToTitleBar(_ view: NSView, _ side: NSLayoutConstraint.Attribute, _ height: CGFloat) -> NSTitlebarAccessoryViewController {
     let accessory = NSTitlebarAccessoryViewController()
     view.frame.size = NSSize(width: window.frame.width, height: height)
     accessory.automaticallyAdjustsSize = false
@@ -172,6 +180,24 @@ final class BrowserWindow: NSWindow {
     accessory.layoutAttribute = side
     accessory.fullScreenMinHeight = height
     window.addTitlebarAccessoryViewController(accessory)
+    return accessory
+  }
+
+  /// Without bookmarks there is no bar.
+  private func showBookmarks() {
+    let all = Bookmarks.shared.all
+    bookmarks.show(all)
+    row.under.isHidden = !all.isEmpty
+    guard bookmarksPlace.isHidden != all.isEmpty else { return }
+    let frame = window.frame
+    bookmarksPlace.isHidden = all.isEmpty
+    if !window.styleMask.contains(.fullScreen), window.frame != frame { window.setFrame(frame, display: true) } // The page makes room, not the window
+    fitBars()
+  }
+
+  @objc private func bookmarksChanged() {
+    showBookmarks()
+    showVideoTools()
   }
 
   // MARK: Tabs
@@ -345,6 +371,7 @@ final class BrowserWindow: NSWindow {
       row.address.stringValue = active.typed.isEmpty ? active.page.url?.absoluteString ?? "" : active.typed
     }
     showIcon()
+    bookmarks.show(Bookmarks.shared.all) // An icon may have arrived
     showVideoTools()
   }
 
@@ -435,7 +462,7 @@ final class BrowserWindow: NSWindow {
   // MARK: Collections
 
   /// The web page on screen, unless another one is on its way.
-  private var webPage: URL? {
+  var webPage: URL? {
     guard active.own == nil, active.error.isEmpty, pending == nil, let url = active.page.url, VideoDownload.isWeb(url) else { return nil }
     return url
   }
@@ -620,7 +647,7 @@ final class BrowserWindow: NSWindow {
     let page = webPage, site = page.map(VideoLibrary.site)
     let hasVideo = active.video != nil && active.own == nil && active.error.isEmpty
     row.show(video: hasVideo || panel.shownTab != nil, download: hasVideo || row.download.mark != .none || isShowing(download),
-             save: page != nil, isSaved: page.flatMap(Collections.shared.item) != nil, collection: site.flatMap { Collections.shared.has($0) ? $0 : nil })
+             save: page != nil, isSaved: page.flatMap(Collections.shared.item) != nil, collection: site.flatMap { Collections.shared.has($0) ? $0 : nil }, isMarked: page.flatMap(Bookmarks.shared.bookmark) != nil)
     if panel.shownDownload === active.download, download.isAboutThisPage { panel.item = item ?? page.flatMap(Collections.shared.item) }
     panel.refresh()
   }
@@ -750,6 +777,7 @@ final class BrowserWindow: NSWindow {
     case #selector(reloadPage): canReload
     case #selector(copyForAI): hasSite
     case #selector(savePage): webPage != nil
+    case #selector(toggleBookmark): showBookmarkState(item)
     case #selector(zoomIn): canZoom(1)
     case #selector(zoomOut): canZoom(-1)
     case #selector(resetZoom): hasZoom && zoom != 1
@@ -763,6 +791,11 @@ final class BrowserWindow: NSWindow {
     guard hasSite, let url = active.page.url else { return }
     AdBlocker.toggle(for: url)
     reloadPage(sender)
+  }
+
+  private func showBookmarkState(_ item: NSMenuItem) -> Bool {
+    item.title = webPage.flatMap(Bookmarks.shared.bookmark) == nil ? "Bookmark This Page" : "Remove Bookmark"
+    return webPage != nil
   }
 
   private func showAdState(_ item: NSMenuItem) -> Bool {
@@ -918,14 +951,15 @@ final class BrowserWindow: NSWindow {
   func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide() }
 
   func windowDidResize(_ notification: Notification) {
-    strip?.drop() // macOS no longer tells a tab when the mouse is let go
+    strip?.drop() // macOS no longer tells a tab or bookmark when the mouse is let go
+    bookmarks.drop()
     suggestions.hide()
     panel.hide()
     fitBars()
   }
 
   private func fitBars() {
-    for bar in [strip, row] as [NSView?] { bar?.frame.size.width = window.frame.width } // Not there yet when the window is first made
+    for bar in [strip, row, bookmarks] as [NSView?] { bar?.frame.size.width = window.frame.width } // Not there yet when the window is first made
   }
 
   func windowWillClose(_ notification: Notification) {

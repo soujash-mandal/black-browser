@@ -144,6 +144,7 @@ import AppKit
       history,
       item("Collections", #selector(Browser.openCollections(_:)), "j"),
       item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
+      item("Bookmark This Page", #selector(Browser.toggleBookmark(_:)), "d", [.command, .shift]),
       item("Downloads", #selector(showDownloads(_:)), ""),
       item("Clear History…", #selector(clearHistory(_:)), ""),
       .separator(),
@@ -200,6 +201,7 @@ import AppKit
         item("New Tab", #selector(Browser.newTab(_:)), "t"),
         item("Open Address", #selector(Browser.focusAddress(_:)), "l"),
         item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
+        item("Bookmark This Page", #selector(Browser.toggleBookmark(_:)), "d", [.command, .shift]),
         item("Close Tab", #selector(Browser.closeTab(_:)), "w"),
       ]),
       ("Edit", [
