@@ -1,0 +1,50 @@
+# Simple Browser: notes for Claude Code
+
+Read README.md first. It says what every feature does, and is kept up to date with each version.
+This file has what the code and README don't say. Update it when a decision here changes.
+
+## Goal
+
+The simplest browser possible, for browsing together with AI. The core idea is Copy for AI (Cmd+Shift+C): a tab as short text, to paste into any AI chat instead of a screenshot.
+
+## Working rules
+
+- Make changes locally, show them to the owner, and push only after their OK. An OK covers the version it was given for, not later ones.
+- Every update raises the version in `mac/Info.plist`: the last number of `CFBundleShortVersionString`, and `CFBundleVersion`. The update button in the app shows only if `CFBundleVersion` went up. Name the version when you report an update.
+- One commit per version. Commit only your own changes: others may be working in the same folder. Check that the commit builds by itself.
+- Update README.md in the same commit when something that people see changes.
+- Never open the real history, bookmarks or collections in `~/Library/Application Support/Simple Browser/`. Use made-up data.
+
+## Code
+
+- `mac/` is a native app in Swift, with AppKit and WebKit and no packages. `mac/build.sh` builds it. Most files start with a comment that says what they are for.
+- `Browser.swift` is a window with its tabs, `TopBar.swift` has the tabs, the address row and the shared spacing (`Style`), and `App.swift` has the menus and the theme.
+- An earlier version used Electron and was dropped because it felt hacky. Don't go back to it. `describe.js` still has `require('electron')` on purpose: `Describer.swift` gives it a stand-in.
+- The bundle ID stays `local.black-browser`, from the app's old name. macOS keeps cookies and sign-ins under it, so changing it signs people out.
+- A Windows version is being made on a branch of its own, in C# with WebView2. Both apps must work the same and have the same version number.
+
+## Design decisions
+
+- Keep the flow simple: no questions or pop-ups while downloading, and a failure is one short line.
+- Use macOS's own window buttons and full screen, not imitations. The window buttons never hide.
+- The top bar is one piece: a shared background and one spacing unit.
+- The browser's own pages (history, collections, settings) open in their own tab at `simple-browser://`, never over a web page.
+- Address suggestions come only from the local history, never from the network.
+- The new tab page shows only shortcuts that the person added. Never add sites by itself.
+- The video player has its own controls. Apple's were tried and rejected.
+- A folder in Collections only sorts pages. The files stay in `~/Movies/Simple Browser/<site>/`.
+- Downloads don't pass the person's cookies to yt-dlp. Ask before changing that.
+
+## Traps
+
+- WebKit refuses a whole blocking list for one rule it can't read, so `FilterList.swift` leaves out anything unusual.
+- WebKit can hand over a response without a status or type. That is not a download.
+- Some MP4 files look twice as long in Apple's player. `VideoRepair.swift` explains why.
+
+## Testing
+
+- There is no test suite for the Mac app in this repository. Build it, and test your change with a small program of your own in `mac/build/`, which git ignores.
+- Use local pages, not real sites. Give each test app a new name and bundle ID: otherwise macOS may ask for the login password again and again.
+- Don't show test windows on the owner's screen, and delete test programs after use.
+- `History.shared` reads the real history file when it is first used. Set up a separate copy before that.
+- YouTube often refuses a signed-out test app, so say clearly what you could not check.
