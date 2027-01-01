@@ -1,7 +1,7 @@
 import AppKit
 
 /// The app's logo in the middle of an empty tab: a globe that pops up, then an S cuts through it. A click on it goes to the address field.
-final class LogoView: NSView {
+final class LogoView: ColorView {
   static let size = NSSize(width: 200, height: 200)
   var onClick: () -> Void = {}
   private let globe = CAGradientLayer()
@@ -18,23 +18,26 @@ final class LogoView: NSView {
   }
 
   init() {
-    super.init(frame: NSRect(origin: .zero, size: LogoView.size))
-    wantsLayer = true
+    super.init()
+    frame.size = LogoView.size
     let middle = CGPoint(x: LogoView.size.width / 2, y: LogoView.size.height / 2)
     globe.bounds.size = LogoView.size
     globe.position = middle
     globe.cornerRadius = middle.x
     globe.masksToBounds = true
-    globe.colors = [NSColor(srgbRed: 0.886, green: 0.886, blue: 0.906, alpha: 1).cgColor, NSColor.white.cgColor] // From the bottom up
     cut.path = LogoView.path(middle, bend: 21.3, reach: middle.x)
     cut.fillColor = nil
-    cut.strokeColor = .black // Like the page behind it
     cut.lineWidth = 22
     globe.addSublayer(cut)
     layer?.addSublayer(globe)
     setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    globe.colors = [Style.logoBottom.cgColor, Style.logoTop.cgColor] // From the bottom up
+    cut.strokeColor = Style.ground.cgColor // Like the page behind it
+  }
 
   /// Starts from the beginning. With Reduce Motion on, the logo stands still.
   func play() {

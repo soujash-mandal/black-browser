@@ -29,7 +29,6 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     backgroundColor = .clear
     hasShadow = true
     animationBehavior = .none
-    appearance = NSAppearance(named: .darkAqua)
     collectionBehavior = [.fullScreenAuxiliary, .transient]
     delegate = self
     setAccessibilityLabel("Video Tools")
@@ -308,20 +307,23 @@ func sizeText(_ bytes: Int) -> String {
   return megabytes < 999.5 ? "\(Int(megabytes.rounded())) MB" : (megabytes / 1000).formatted(.number.precision(.fractionLength(0...1))) + " GB"
 }
 
+/// For sizes and shortcuts. In light, macOS's own colour for them is too pale to read well.
+@MainActor private func quiet(in view: NSView) -> NSColor { Style.isDark(view.effectiveAppearance) ? .secondaryLabelColor : Style.dim }
+
 /// Where the text of every row starts, after its symbol.
 private let textStart = Style.gap + 20 + Style.gap
 
 /// A whole row to click.
-final class PanelRow: NSButton {
+final class PanelRow: NSButton, Painted {
   private let icon = NSImageView()
   private let name = NSTextField(labelWithString: "")
   private let tagText = NSTextField(labelWithString: "")
   private let detail = NSTextField(labelWithString: "")
   private let run: () -> Void
-  private var hovered = false { didSet { showState() } }
-  private var focused = false { didSet { showState() } }
+  private var hovered = false { didSet { repaint() } }
+  private var focused = false { didSet { repaint() } }
   let isBest: Bool
-  override var isEnabled: Bool { didSet { showState() } }
+  override var isEnabled: Bool { didSet { repaint() } }
 
   init(_ text: String, symbol: String? = nil, tag: String = "", isBest: Bool = false, detail: String = "", keys: String = "", _ run: @escaping () -> Void) {
     self.run = run
@@ -344,7 +346,7 @@ final class PanelRow: NSButton {
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     set(text, symbol: symbol)
     setAccessibilityLabel([text, tag, detail].filter { !$0.isEmpty }.joined(separator: ", "))
-    showState()
+    repaint()
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -357,14 +359,15 @@ final class PanelRow: NSButton {
 
   @objc private func clicked() { run() }
 
-  private func showState() {
-    layer?.backgroundColor = isEnabled && (hovered || focused) ? NSColor(white: 1, alpha: 0.1).cgColor : nil
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
+  func paint() {
+    layer?.backgroundColor = isEnabled && (hovered || focused) ? Style.buttonHover.cgColor : nil
     layer?.borderWidth = focused ? 1 : 0
-    layer?.borderColor = NSColor(white: 1, alpha: 0.5).cgColor
+    layer?.borderColor = Style.edge.cgColor
     name.textColor = isEnabled ? .labelColor : .tertiaryLabelColor
     icon.contentTintColor = name.textColor
-    tagText.textColor = .secondaryLabelColor
-    detail.textColor = .secondaryLabelColor
+    tagText.textColor = quiet(in: self)
+    detail.textColor = quiet(in: self)
   }
 
   override func layout() {
@@ -409,11 +412,13 @@ final class PanelButton: IconButton {
   @objc private func clicked() { run() }
   override var acceptsFirstResponder: Bool { isEnabled }
   override var canBecomeKeyView: Bool { isEnabled }
-  override func becomeFirstResponder() -> Bool { showFocus(true); return true }
-  override func resignFirstResponder() -> Bool { showFocus(false); return true }
-  private func showFocus(_ on: Bool) {
-    layer?.borderWidth = on ? 1 : 0
-    layer?.borderColor = NSColor(white: 1, alpha: 0.5).cgColor
+  override func becomeFirstResponder() -> Bool { focused = true; return true }
+  override func resignFirstResponder() -> Bool { focused = false; return true }
+  private var focused = false { didSet { repaint() } }
+  override func paint() {
+    super.paint()
+    layer?.borderWidth = focused ? 1 : 0
+    layer?.borderColor = Style.edge.cgColor
   }
   override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { nextResponder?.keyDown(with: event) } }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -440,7 +445,6 @@ final class PanelLine: BarView {
     self.name.textColor = .labelColor
     self.name.isSelectable = false
     self.detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-    self.detail.textColor = .secondaryLabelColor
     self.detail.alignment = .right
     self.detail.stringValue = detail
     ([icon, self.name, self.detail] + buttons).forEach(addSubview)
@@ -452,6 +456,11 @@ final class PanelLine: BarView {
     }
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    super.paint()
+    detail.textColor = quiet(in: self)
+  }
 
   func setDetail(_ text: String) {
     guard detail.stringValue != text else { return }
@@ -491,7 +500,7 @@ final class PanelLine: BarView {
 /// How far a download is.
 final class ProgressLine: BarView {
   static let height: CGFloat = 12
-  private let track = BarView(NSColor(white: 1, alpha: 0.15)), fill = BarView(NSColor(white: 1, alpha: 0.85))
+  private let track = BarView(Style.track), fill = BarView(Style.fill)
   var progress = 0.0 { didSet { needsLayout = true; setAccessibilityValue(progress) } }
 
   init() {
@@ -521,6 +530,7 @@ final class SpeedRow: BarView {
   private let keys = NSTextField(labelWithString: "⌥<  ⌥>")
   private let speed = NSTextField(labelWithString: "")
   private var slower, faster, normal: PanelButton!
+  private var isOn = false { didSet { repaint() } }
 
   init(_ browser: Browser) {
     self.browser = browser
@@ -552,8 +562,13 @@ final class SpeedRow: BarView {
     speed.stringValue = (now ?? 1).formatted(.number.precision(.fractionLength(0...2))) + "×"
     name.textColor = now == nil ? .tertiaryLabelColor : .labelColor
     speed.textColor = name.textColor
-    keys.textColor = now == nil ? .tertiaryLabelColor : .secondaryLabelColor
     icon.contentTintColor = name.textColor
+    isOn = now != nil
+  }
+
+  override func paint() {
+    super.paint()
+    keys.textColor = isOn ? quiet(in: self) : .tertiaryLabelColor
   }
 
   override func layout() {
@@ -590,7 +605,7 @@ final class DownloadButton: OpenerButton {
       fill.isHidden = progress == nil
       fill.frame.size.width = track.frame.width * (progress ?? 0)
       dot.isHidden = mark != .done && mark != .failed
-      dot.backgroundColor = (mark == .done ? NSColor.systemGreen : .systemOrange).cgColor
+      repaint()
       dot.frame = mark == .done ? CGRect(x: 15, y: 15, width: 12, height: 12) : CGRect(x: 18, y: 17, width: 8, height: 8)
       dot.cornerRadius = dot.frame.width / 2
       tick.isHidden = mark != .done
@@ -607,13 +622,10 @@ final class DownloadButton: OpenerButton {
   init(_ target: AnyObject, _ action: Selector) {
     super.init("arrow.down.to.line", "Download", target, action)
     setAccessibilityLabel("Download")
-    track.backgroundColor = NSColor(white: 1, alpha: 0.25).cgColor
-    fill.backgroundColor = Style.text.cgColor
     track.frame = CGRect(x: 5, y: 24, width: 18, height: 2)
     fill.frame = track.frame
     for bar in [track, fill] { bar.cornerRadius = 1 }
     dot.borderWidth = 1
-    dot.borderColor = Style.front.cgColor
     let shape = CGMutablePath()
     shape.addLines(between: [CGPoint(x: 3.5, y: 6.2), CGPoint(x: 5.3, y: 8), CGPoint(x: 8.6, y: 4.3)])
     tick.path = shape
@@ -624,8 +636,17 @@ final class DownloadButton: OpenerButton {
     tick.lineJoin = .round
     dot.addSublayer(tick)
     for part in [track, fill, dot] { part.isHidden = true; layer?.addSublayer(part) }
+    repaint()
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    super.paint()
+    track.backgroundColor = Style.buttonTrack.cgColor
+    fill.backgroundColor = Style.text.cgColor
+    dot.borderColor = Style.front.cgColor
+    dot.backgroundColor = (mark == .done ? NSColor.systemGreen : .systemOrange).cgColor
+  }
 }
 
 /// A short message over the lower right of the page. It takes no clicks and no keys, except for Undo.
@@ -640,7 +661,7 @@ final class Toast: BarView {
     super.init(Style.front)
     layer?.cornerRadius = Style.radius
     layer?.borderWidth = 1
-    layer?.borderColor = NSColor(white: 0.3, alpha: 1).cgColor
+    border = Style.border
     text.font = .systemFont(ofSize: 13)
     text.textColor = Style.text
     text.lineBreakMode = .byTruncatingMiddle
@@ -649,12 +670,17 @@ final class Toast: BarView {
     button.attributedTitle = NSAttributedString(string: "Undo", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: Style.text])
     button.wantsLayer = true
     button.layer?.cornerRadius = 6
-    button.layer?.backgroundColor = Style.chosen.cgColor
     addSubview(button)
+    repaint()
     autoresizingMask = [.minXMargin, .maxYMargin]
     isHidden = true
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    super.paint()
+    button.layer?.backgroundColor = Style.chosen.cgColor
+  }
 
   override func hitTest(_ point: NSPoint) -> NSView? { undo != nil && super.hitTest(point) === button ? button : nil }
 

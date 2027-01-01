@@ -40,6 +40,11 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 
 The button with three dots at the top right has most of these in a menu, and opens your collections and the Downloads folder.
 
+## Theme
+
+**Theme** in the menu with three dots, or in the View menu, makes the browser light or dark. **Same as Mac**, which it starts with, follows the setting of your Mac.
+Sites that have a light and a dark look follow it too. The video player is always dark.
+
 ## Updates
 
 The menu with three dots shows the app's version at the bottom. After `mac/build.sh` has made a newer one, **Update to** its version is there too.

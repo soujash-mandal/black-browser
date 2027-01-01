@@ -45,6 +45,7 @@ final class VideoPlayerPage: BarView {
     self.video = video
     screen = VideoScreen(video)
     super.init(.black)
+    appearance = Style.night // In both themes
     screen.onBack = { [weak self] in self?.goBack() }
     screen.onFull = { [weak self] in self?.toggleFull() }
     screen.onFront = { [weak self] in self?.onFront() }
@@ -143,6 +144,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     name = NSTextField(labelWithString: video.title)
     about = NSTextField(labelWithString: [video.site, video.quality].filter { !$0.isEmpty }.joined(separator: " · "))
     super.init(.black)
+    appearance = Style.night // Also on its way to the other window
     func button(_ symbol: String, _ label: String, _ size: CGFloat, _ run: @escaping (VideoScreen) -> Void) -> PanelButton {
       let button = PanelButton(symbol, label, size: size) { [weak self] in
         guard let self else { return }
@@ -339,6 +341,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
 
   func speedMenu() -> NSMenu {
     let menu = NSMenu()
+    menu.appearance = Style.night
     for speed in VideoScreen.speeds.reversed() {
       let item = NSMenuItem(title: VideoScreen.text(speed), action: #selector(pickSpeed), keyEquivalent: "")
       item.target = self
@@ -500,6 +503,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
 
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()
+    menu.appearance = Style.night
     menu.items = [NSMenuItem(title: "Show in Finder", action: #selector(showFile), keyEquivalent: ""), NSMenuItem(title: "Move to Trash", action: #selector(trashFile), keyEquivalent: "")]
     for item in menu.items { item.target = self }
     return menu
@@ -655,7 +659,7 @@ final class FullScreen: NSWindow {
     super.init(contentRect: place.frame, styleMask: .borderless, backing: .buffered, defer: false)
     isReleasedWhenClosed = false
     backgroundColor = .black
-    appearance = NSAppearance(named: .darkAqua)
+    appearance = Style.night
     collectionBehavior = .fullScreenAuxiliary
     level = .mainMenu + 1
     animationBehavior = .none

@@ -14,12 +14,11 @@ final class SuggestionList: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = true
-    appearance = NSAppearance(named: .darkAqua)
     collectionBehavior = [.fullScreenAuxiliary, .transient]
     let back = BarView(Style.front)
     back.layer?.cornerRadius = Style.radius
     back.layer?.borderWidth = 1
-    back.layer?.borderColor = NSColor(white: 0.3, alpha: 1).cgColor
+    back.border = Style.border
     back.layer?.masksToBounds = true
     contentView = back
     NotificationCenter.default.addObserver(self, selector: #selector(pause), name: NSApplication.didResignActiveNotification, object: nil)
@@ -100,7 +99,7 @@ private final class SuggestionRow: BarView {
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  private func showState() { layer?.backgroundColor = isChosen || hovered ? NSColor(white: 1, alpha: isChosen ? 0.16 : 0.08).cgColor : nil }
+  private func showState() { color = isChosen ? Style.suggested : hovered ? Style.hover : nil }
 
   override func layout() {
     super.layout()

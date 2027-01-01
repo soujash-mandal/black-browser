@@ -1,10 +1,29 @@
 import AppKit
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+/// Light or dark, for the whole app. Web pages are told too, and those that have both follow.
+@MainActor enum Theme: String, CaseIterable {
+  case mac, light, dark
+
+  static var chosen: Theme {
+    get { UserDefaults.standard.string(forKey: "theme").flatMap(Theme.init) ?? .mac }
+    set {
+      UserDefaults.standard.set(newValue.rawValue, forKey: "theme")
+      newValue.use()
+    }
+  }
+
+  var title: String { self == .mac ? "Same as Mac" : self == .light ? "Light" : "Dark" }
+
+  /// Everything without an appearance of its own follows the app's, and that follows the Mac's if there is none.
+  func use() { NSApp.appearance = self == .mac ? nil : NSAppearance(named: self == .light ? .aqua : .darkAqua) }
+}
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
   private(set) var browsers: [Browser] = [] // One for each window
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSWindow.allowsAutomaticWindowTabbing = false // The app has its own tabs
+    Theme.chosen.use()
     NSApp.mainMenu = makeMenu()
     let saved = SavedWindow.take()
     if saved.isEmpty { newWindow(nil) }
@@ -81,6 +100,28 @@ import AppKit
     return item
   }
 
+  // MARK: Theme
+
+  private func makeThemeItem() -> NSMenuItem {
+    let menu = NSMenu(title: "Theme"), holder = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
+    menu.items = Theme.allCases.map { theme in
+      let choice = item(theme.title, #selector(chooseTheme(_:)), "")
+      choice.representedObject = theme.rawValue
+      return choice
+    }
+    holder.submenu = menu
+    return holder
+  }
+
+  @objc private func chooseTheme(_ item: NSMenuItem) { if let theme = Self.theme(of: item) { Theme.chosen = theme } }
+  private static func theme(of item: NSMenuItem) -> Theme? { (item.representedObject as? String).flatMap(Theme.init) }
+
+  /// Ticks the theme in use.
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    if item.action == #selector(chooseTheme) { item.state = Self.theme(of: item) == Theme.chosen ? .on : .off }
+    return true
+  }
+
   /// The menu of the button with three dots. Its items go to the window in use, as those of the menu bar do.
   func makeMoreMenu(for browser: Browser) -> NSMenu {
     let pages = NSMenu(title: "History")
@@ -104,6 +145,7 @@ import AppKit
       item("Clear History…", #selector(clearHistory(_:)), ""),
       .separator(),
       zoom,
+      makeThemeItem(),
       .separator(),
       item("Block Ads on This Site", #selector(Browser.toggleAds(_:)), ""),
       .separator(),
@@ -174,6 +216,8 @@ import AppKit
         item("Zoom In", #selector(Browser.zoomIn(_:)), "+"),
         zoomInToo,
         item("Zoom Out", #selector(Browser.zoomOut(_:)), "-"),
+        .separator(),
+        makeThemeItem(),
         .separator(),
         item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
       ]),

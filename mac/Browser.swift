@@ -43,11 +43,21 @@ import WebKit
   func dismissSheet() { if let sheet { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) } }
 
   init(_ configuration: WKWebViewConfiguration) {
-    page = WKWebView(frame: .zero, configuration: configuration)
+    page = PageView(frame: .zero, configuration: configuration)
     page.allowsBackForwardNavigationGestures = true
-    page.underPageBackgroundColor = .black
     download.tab = self
   }
+}
+
+/// Shows the theme's colour past the ends of a page. WebKit keeps the one it was given, so it is set again when the theme changes.
+private final class PageView: WKWebView, Painted {
+  override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+    super.init(frame: frame, configuration: configuration)
+    repaint()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func paint() { underPageBackgroundColor = Style.ground }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
 }
 
 /// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab and Cmd+1 to Cmd+9 before the page, which could keep them.
@@ -64,7 +74,7 @@ final class BrowserWindow: NSWindow {
 /// The window, with its tabs.
 @MainActor final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigationDelegate, WKUIDelegate {
   let window = BrowserWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 716), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-  let content = NSView()
+  let content = ColorView(Style.ground)
   let message = NSTextField(wrappingLabelWithString: "")
   let logo = LogoView() // In the middle of an empty tab
   private(set) var strip: TabStrip!
@@ -87,8 +97,7 @@ final class BrowserWindow: NSWindow {
     window.delegate = self
     window.minSize = NSSize(width: 400, height: 300)
     window.collectionBehavior = .fullScreenPrimary
-    window.appearance = NSAppearance(named: .darkAqua)
-    window.backgroundColor = Style.back
+    window.backgroundColor = Style.strip
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.titlebarSeparatorStyle = .none
@@ -101,8 +110,6 @@ final class BrowserWindow: NSWindow {
     addToTitleBar(strip, .right, Style.stripHeight)
     addToTitleBar(row, .bottom, Style.rowHeight)
 
-    content.wantsLayer = true
-    content.layer?.backgroundColor = .black
     message.alignment = .center
     message.textColor = Style.dim
     message.translatesAutoresizingMaskIntoConstraints = false
@@ -502,7 +509,6 @@ final class BrowserWindow: NSWindow {
   private func show(_ menu: NSMenu, under button: NSButton) {
     suggestions.hide()
     if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) } // The menu is about this window
-    menu.appearance = window.appearance
     menu.update() // A tick makes it wider
     menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.maxX - menu.size.width, y: button.bounds.maxY + Style.gap), in: button)
   }

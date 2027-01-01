@@ -7,7 +7,7 @@ final class HistoryView: BarView, OwnView, NSTableViewDataSource, NSTableViewDel
 
   let search = NSTextField()
   let table = HistoryTable()
-  private let field = BarView(Style.front)
+  private let field = BarView(Style.raised)
   private let clear = NSButton(title: "", target: nil, action: #selector(AppDelegate.clearHistory(_:)))
   private let scroll = NSScrollView()
   private let empty = NSTextField(labelWithString: "")
@@ -15,9 +15,9 @@ final class HistoryView: BarView, OwnView, NSTableViewDataSource, NSTableViewDel
   var onOpen: (_ url: URL, _ newTab: Bool) -> Void = { _, _ in }
 
   init() {
-    super.init(Style.back)
+    super.init(Style.page)
     field.layer?.cornerRadius = Style.radius
-    search.placeholderString = "Search history"
+    search.placeholderAttributedString = Style.hint("Search history")
     search.setAccessibilityLabel("Search history")
     search.font = .systemFont(ofSize: 13)
     search.textColor = Style.text
@@ -30,7 +30,6 @@ final class HistoryView: BarView, OwnView, NSTableViewDataSource, NSTableViewDel
 
     clear.isBordered = false
     clear.wantsLayer = true
-    clear.layer?.backgroundColor = Style.front.cgColor
     clear.layer?.cornerRadius = Style.radius
     clear.attributedTitle = NSAttributedString(string: "Clear History…", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.text])
 
@@ -55,9 +54,15 @@ final class HistoryView: BarView, OwnView, NSTableViewDataSource, NSTableViewDel
     empty.alignment = .center
     [field, clear, scroll, empty].forEach(addSubview)
     NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: History.changed, object: nil)
+    repaint()
     refresh()
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    super.paint()
+    clear.layer?.backgroundColor = Style.raised.cgColor
+  }
 
   override var mouseDownCanMoveWindow: Bool { false }
   override func viewDidUnhide() { super.viewDidUnhide(); refresh() }
@@ -190,7 +195,7 @@ private final class HistoryRow: NSTableRowView {
 
   override func drawBackground(in dirtyRect: NSRect) {
     guard hovered || isSelected else { return }
-    NSColor(white: 1, alpha: isSelected ? 0.14 : 0.08).setFill()
+    (isSelected ? Style.chosen : Style.hover).setFill()
     NSBezierPath(roundedRect: bounds, xRadius: Style.radius, yRadius: Style.radius).fill()
   }
   override func drawSelection(in dirtyRect: NSRect) {}

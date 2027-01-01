@@ -32,7 +32,7 @@ final class OwnPageLoader: NSObject, WKURLSchemeHandler {
 
   func webView(_ page: WKWebView, start task: WKURLSchemeTask) {
     guard let url = task.request.url, let own = OwnPage(url) else { return task.didFailWithError(URLError(.badURL)) }
-    let text = Data("<!doctype html><title>\(own.title)</title><body style=\"background: #171717\">".utf8)
+    let text = Data("<!doctype html><title>\(own.title)</title><style>body { background: #fff } @media (prefers-color-scheme: dark) { body { background: #171717 } }</style><body>".utf8)
     task.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: text.count, textEncodingName: "utf-8"))
     task.didReceive(text)
     task.didFinish()

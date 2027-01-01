@@ -6,20 +6,52 @@ enum Style {
   static let radius: CGFloat = 8
   static let stripHeight: CGFloat = 40 // The height macOS gives a compact title bar
   static let rowHeight = control + 2 * gap
-  static let back = NSColor(white: 0.09, alpha: 1)
-  static let front = NSColor(white: 0.18, alpha: 1) // The selected tab and the address row, so they read as one piece
-  static let text = NSColor(white: 0.93, alpha: 1)
-  static let dim = NSColor(white: 0.62, alpha: 1)
-  static let hover = NSColor(white: 1, alpha: 0.08) // Under the mouse
-  static let chosen = NSColor(white: 1, alpha: 0.14)
-  static let edge = NSColor(white: 1, alpha: 0.5) // Around what the keyboard is at
+
+  // Each colour is for dark, then for light. They follow the view they are drawn in.
+  static let strip = color(gray(0.09), hex(0xe4e4e6)) // Behind the tabs
+  static let front = color(gray(0.18), hex(0xfbfbfc)) // The selected tab and the address row, so they read as one piece. Also what comes over a page
+  static let field = color(gray(0.09), hex(0xebebed)) // The address
+  static let page = color(gray(0.09), .white) // The app's own pages
+  static let raised = color(gray(0.18), hex(0xebebed)) // Fields, buttons and cards on those
+  static let ground = color(.black, .white) // An empty tab, and what is behind a web page
+  static let text = color(gray(0.93), hex(0x1f1f21))
+  static let dim = color(gray(0.62), hex(0x616165))
+  static let hint = color(.placeholderTextColor, hex(0x616165)) // In an empty field
+  static let border = color(gray(0.3), hex(0xd3d3d6))
+  static let divider = color(gray(0.18), hex(0xd3d3d6)) // Between two parts of a page
+  static let under = color(.clear, hex(0xd3d3d6)) // Below the address row. In dark, that stands out by itself
+  static let hover = tint(0.08, 0.06) // Under the mouse
+  static let chosen = tint(0.14, 0.08)
+  static let suggested = tint(0.16, 0.08) // The suggestion that the keyboard is at
+  static let buttonHover = tint(0.1, 0.06)
+  static let buttonPressed = tint(0.2, 0.14)
+  static let edge = tint(0.5, 0.5) // Around what the keyboard is at
+  static let track = tint(0.15, 0.15) // Of a progress line
+  static let buttonTrack = tint(0.25, 0.2) // The same in a button
+  static let fill = tint(0.85, 0.75)
+  static let logoTop = color(.white, hex(0x4a4a50))
+  static let logoBottom = color(NSColor(srgbRed: 0.886, green: 0.886, blue: 0.906, alpha: 1), hex(0x232326))
   static let blue = NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1) // As in the logo
+  static let night = NSAppearance(named: .darkAqua) // For what is dark in both themes, such as the player
+
+  static func isDark(_ look: NSAppearance) -> Bool { look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+  private static func color(_ dark: NSColor, _ light: NSColor) -> NSColor { NSColor(name: nil) { isDark($0) ? dark : light } }
+  private static func tint(_ white: CGFloat, _ black: CGFloat) -> NSColor { color(NSColor(white: 1, alpha: white), NSColor(white: 0, alpha: black)) }
+  private static func gray(_ white: CGFloat) -> NSColor { NSColor(white: white, alpha: 1) }
+  private static func hex(_ rgb: Int) -> NSColor { NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1) }
+
+  static func hint(_ text: String) -> NSAttributedString { NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: hint]) }
 
   /// The app's logo, for a tab without a page. The S is really cut out, so the tab shows through.
-  static let logo = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { all in
+  static let logo: NSImage = {
+    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false, drawingHandler: drawLogo)
+    image.cacheMode = .never // Drawn each time, in the colours of the theme
+    return image
+  }()
+  private static func drawLogo(_ all: NSRect) -> Bool {
     guard let context = NSGraphicsContext.current?.cgContext else { return false }
     context.beginTransparencyLayer(auxiliaryInfo: nil) // So that only the logo is cut, not what is behind it
-    NSGradient(starting: .white, ending: NSColor(srgbRed: 0.886, green: 0.886, blue: 0.906, alpha: 1))?.draw(in: NSBezierPath(ovalIn: all), angle: -90)
+    NSGradient(starting: logoTop, ending: logoBottom)?.draw(in: NSBezierPath(ovalIn: all), angle: -90)
     context.setBlendMode(.destinationOut)
     context.setStrokeColor(.black)
     context.setLineWidth(2.1)
@@ -30,24 +62,48 @@ enum Style {
   }
 }
 
-/// A view that lays out from the top left, and moves the window when it is dragged.
-class BarView: NSView {
-  override var isFlipped: Bool { true }
-  override var mouseDownCanMoveWindow: Bool { true }
+/// A view with colours in its layers. A layer keeps the colour it was given, so these are set again when the theme changes.
+protocol Painted: NSView { func paint() }
+
+extension Painted {
+  func repaint() {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true) // At once, like everything else
+    effectiveAppearance.performAsCurrentDrawingAppearance(paint)
+    CATransaction.commit()
+  }
+}
+
+class ColorView: NSView, Painted {
+  var color: NSColor? { didSet { repaint() } }
+  var border: NSColor? { didSet { repaint() } }
 
   init(_ color: NSColor? = nil) {
+    self.color = color
     super.init(frame: .zero)
     wantsLayer = true
-    layer?.backgroundColor = color?.cgColor
+    repaint()
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  func paint() {
+    layer?.backgroundColor = color?.cgColor
+    layer?.borderColor = border?.cgColor
+  }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
+}
+
+/// A view that lays out from the top left, and moves the window when it is dragged.
+class BarView: ColorView {
+  override var isFlipped: Bool { true }
+  override var mouseDownCanMoveWindow: Bool { true }
 }
 
 /// A small button with one of Apple's symbols, all at one size and weight.
-class IconButton: NSButton {
-  fileprivate var hovered = false { didSet { showState() } }
-  fileprivate var pressed = false { didSet { showState() } }
-  override var isEnabled: Bool { didSet { showState() } }
+class IconButton: NSButton, Painted {
+  fileprivate var hovered = false { didSet { repaint() } }
+  fileprivate var pressed = false { didSet { repaint() } }
+  override var isEnabled: Bool { didSet { repaint() } }
 
   init(_ symbol: String, _ label: String, _ target: AnyObject, _ action: Selector, size: CGFloat = 14) {
     super.init(frame: NSRect(x: 0, y: 0, width: Style.control, height: Style.control))
@@ -74,9 +130,8 @@ class IconButton: NSButton {
     pressed = false
   }
 
-  private func showState() {
-    layer?.backgroundColor = isEnabled && (hovered || pressed) ? NSColor(white: 1, alpha: pressed ? 0.2 : 0.1).cgColor : nil
-  }
+  func paint() { layer?.backgroundColor = isEnabled && (hovered || pressed) ? (pressed ? Style.buttonPressed : Style.buttonHover).cgColor : nil }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
 }
 
 /// An arrow that turns while the page loads, when a click stops the load instead.
@@ -110,14 +165,19 @@ final class ReloadButton: IconButton {
     shape.addLine(to: CGPoint(x: 2, y: -2.2))
     arrow.path = shape
     arrow.fillColor = nil
-    arrow.strokeColor = Style.text.cgColor
     arrow.lineWidth = 1.5
     arrow.lineCap = .round
     arrow.lineJoin = .round
     arrow.position = CGPoint(x: Style.control / 2, y: Style.control / 2)
     layer?.addSublayer(arrow)
+    repaint()
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    super.paint()
+    arrow.strokeColor = Style.text.cgColor
+  }
 
   /// Turns until the load ends, then finishes the turn it is on, so it always shows and comes to rest upright.
   private func turn() {
@@ -232,7 +292,7 @@ final class TabView: BarView {
   let title = NSTextField(labelWithString: "New Tab")
   let icon = NSImageView()
   let sound = NSImageView() // While the page makes sound
-  let line = BarView(NSColor(white: 0.3, alpha: 1)) // Between two tabs that are not selected
+  let line = BarView(Style.border) // Between two tabs that are not selected
   var onSelect: () -> Void = {}
   var onClose: () -> Void = {}
   private var close: IconButton!
@@ -313,7 +373,7 @@ final class TabStrip: BarView {
     plus = IconButton("plus", "New Tab", browser, #selector(Browser.newTab(_:)))
     let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
     fullScreenButtons = kinds.compactMap { NSWindow.standardWindowButton($0, for: window.styleMask) }
-    super.init(Style.back)
+    super.init(Style.strip)
     addSubview(plus)
     for (kind, button) in zip(kinds, fullScreenButtons) {
       button.target = window
@@ -355,7 +415,8 @@ final class AddressRow: BarView {
   let menuButton: MenuButton
   let video: OpenerButton, download: DownloadButton, save, collection: IconButton
   private var wanted: [IconButton] = [] // Those that the page has a use for
-  let field = BarView(Style.back)
+  let field = BarView(Style.field)
+  private let under = BarView(Style.under)
   let icon: NSImageView = FieldIcon() // The site's, at the start of the field
 
   init(_ browser: Browser) {
@@ -369,7 +430,7 @@ final class AddressRow: BarView {
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
-    address.placeholderString = "Enter a web address"
+    address.placeholderAttributedString = Style.hint("Enter a web address")
     address.setAccessibilityLabel("Address")
     address.font = .systemFont(ofSize: 13)
     address.textColor = Style.text
@@ -386,7 +447,7 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    [back, forward, reload, field, video, download, save, collection, menuButton].forEach(addSubview)
+    [back, forward, reload, field, video, download, save, collection, menuButton, under].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -413,6 +474,7 @@ final class AddressRow: BarView {
 
   override func layout() {
     super.layout()
+    under.frame = NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
     var x = Style.gap
     for button in [back, forward, reload] as [NSButton] {
       button.frame.origin = NSPoint(x: x, y: Style.gap)

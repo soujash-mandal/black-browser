@@ -23,7 +23,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private var store: Collections { .shared }
   private let side = HistoryTable()
   private let sideScroll = NSScrollView(), scroll = NSScrollView()
-  private let line = BarView(Style.front)
+  private let line = BarView(Style.divider)
   private let flow = NSCollectionViewFlowLayout()
   private let grid = CardGrid()
   private let empty = NSTextField(wrappingLabelWithString: "")
@@ -36,7 +36,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   init(_ browser: Browser?) {
     self.browser = browser
-    super.init(Style.back)
+    super.init(Style.page)
     side.addTableColumn(NSTableColumn(identifier: .init("site")))
     side.headerView = nil
     side.style = .plain
@@ -468,7 +468,6 @@ final class ActionItem: NSMenuItem {
 extension NSMenu {
   /// With their right edges in line.
   func open(under view: NSView) {
-    appearance = view.window?.appearance
     update()
     popUp(positioning: nil, at: NSPoint(x: view.bounds.maxX - size.width, y: view.isFlipped ? view.bounds.maxY + Style.gap / 2 : -Style.gap / 2), in: view)
   }
@@ -677,7 +676,7 @@ final class Card: BarView {
   private static let radius: CGFloat = 10, textHeight: CGFloat = 64
   private weak var owner: CollectionsView?
   private(set) var item: CollectionItem?
-  private let back = BarView(Style.front)
+  private let back = BarView(Style.raised)
   private let picture = NSImageView()
   private let left = Badge(), right = Badge()
   private var pill: Pill!
@@ -712,6 +711,7 @@ final class Card: BarView {
     progressText.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     progressText.textColor = .white
     place.addSubview(played)
+    shade.appearance = Style.night // It is over a picture
     [progressText, stop, bar].forEach(shade.addSubview)
     [picture, left, right, pill, place, shade].forEach(back.addSubview)
     [back, name, about, dots].forEach(addSubview)
@@ -785,7 +785,7 @@ final class Card: BarView {
 
   private func showState() {
     back.layer?.borderWidth = isChosen ? 3 : hovered ? 2 : 0
-    back.layer?.borderColor = (isChosen ? Style.blue : Style.edge).cgColor
+    back.border = isChosen ? Style.blue : Style.edge
   }
 
   override func layout() {
