@@ -89,6 +89,8 @@ sealed class TabView : Panel {
   private readonly IconButton close;
   private readonly Border line = new Border().With(Border.BackgroundProperty, "border"); // Between two tabs that are not selected
   private object? shown;
+  private bool isNarrow;
+  public double Left { get; set; } = double.NaN; // Its place in the strip
   public Action OnSelect { get; set; } = () => { };
   public Action OnClose { get; set; } = () => { };
 
@@ -131,7 +133,7 @@ sealed class TabView : Panel {
     var left = Look.Gap + 16 + Look.Gap;
     var right = Math.Max(0, size.Width - 31);
     var hasSound = sound.Visibility == Visibility.Visible;
-    var isNarrow = right - left < 40; // Then the sound icon takes the place of the site's icon
+    isNarrow = right - left < 40; // Then the sound icon takes the place of the site's icon
     icon.Visibility = isNarrow && hasSound ? Visibility.Hidden : Visibility.Visible;
     icon.Arrange(new(Look.Gap, middle - 8, 16, 16));
     if (hasSound) sound.Arrange(isNarrow ? new(Look.Gap, middle - 8, 16, 16) : new(right - 18, middle - 8, 16, 16));
@@ -141,8 +143,41 @@ sealed class TabView : Panel {
     return size;
   }
 
+  private TabStrip? Strip => VisualParent as TabStrip;
+  private bool IsOnClose(MouseEventArgs e) => new Rect(close.RenderSize).Contains(e.GetPosition(close));
+
+  /// The close button takes up most of a narrow tab, so there it only closes the tab if the mouse doesn't drag it.
+  protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e) {
+    if (Strip is not { } strip || IsOnClose(e) && !isNarrow) return;
+    e.Handled = true;
+    strip.Press(this, e.GetPosition(strip).X);
+    close.LooksPressed = IsOnClose(e);
+    if (!close.LooksPressed) OnSelect();
+    CaptureMouse(); // After that, as it gives the keyboard to the page
+  }
+
+  protected override void OnMouseMove(MouseEventArgs e) {
+    if (!IsMouseCaptured || Strip is not { } strip || !strip.Drag(e.GetPosition(strip).X) || !close.LooksPressed) return;
+    close.LooksPressed = false;
+    OnSelect();
+  }
+
+  protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) {
+    if (!IsMouseCaptured) return;
+    var closes = close.LooksPressed && IsOnClose(e);
+    ReleaseMouseCapture();
+    e.Handled = true;
+    if (closes) OnClose();
+  }
+
+  /// Also when Windows takes the mouse away.
+  protected override void OnLostMouseCapture(MouseEventArgs e) {
+    if (e.OriginalSource != this) return;
+    close.LooksPressed = false;
+    Strip?.LetGo();
+  }
+
   protected override void OnMouseDown(MouseButtonEventArgs e) {
-    if (e.ChangedButton == MouseButton.Left) OnSelect();
     if (e.ChangedButton == MouseButton.Middle) OnClose();
     e.Handled = true;
   }
@@ -190,6 +225,9 @@ sealed class TabStrip : Panel {
   public readonly WindowButton Minimize, Maximize, Close;
   private readonly IconButton plus;
   private List<TabView> tabs = [];
+  private (TabView Tab, double Grip, double Start, double? Mouse)? held; // The tab under the mouse, how far along it that is, and where the mouse is once it drags
+  private bool slides; // If the tabs glide to their places the next time
+  public Action<int, int> OnMove { get; init; } = (_, _) => { };
 
   public TabStrip(Browser browser) {
     this.With(BackgroundProperty, "strip");
@@ -206,8 +244,57 @@ sealed class TabStrip : Panel {
       foreach (var gone in tabs.Except(value)) Children.Remove(gone);
       foreach (var added in value.Except(tabs)) Children.Insert(0, added);
       tabs = [.. value];
+      if (held is { } one && !tabs.Contains(one.Tab)) held = null; // It closed while it was dragged
       InvalidateArrange();
     }
+  }
+
+  private const double left = Look.Gap;
+  // What is left beside the plus moves the window
+  private double TabWidth(double all) => Math.Max(0, Math.Min(220, Math.Floor((all - 3 * WindowButton.Side - left - Look.Control - 4 * Look.Gap) / Math.Max(1, tabs.Count))));
+
+  public void Press(TabView tab, double x) {
+    LetGo();
+    held = (tab, (x - tab.Left) / Math.Max(1, tab.ActualWidth), x, null);
+  }
+
+  /// The tab follows the mouse, and the others make room for it. False while it is still a click.
+  public bool Drag(double x) {
+    if (held is not { } now || tabs.IndexOf(now.Tab) is var from && from < 0) return false;
+    if (now.Mouse == null) {
+      if (Math.Abs(x - now.Start) <= 4) return false;
+      foreach (var tab in tabs) SetZIndex(tab, tab == now.Tab ? 1 : 0); // Above the others
+    }
+    held = now with { Mouse = x };
+    var width = TabWidth(ActualWidth);
+    var to = (int)Math.Round((Place(now.Tab, from, width) - left) / Math.Max(1, width), MidpointRounding.AwayFromZero);
+    if (to != from) { slides = true; OnMove(from, to); }
+    InvalidateArrange();
+    return true;
+  }
+
+  public void LetGo() {
+    var wasDragged = held?.Mouse != null;
+    held = null;
+    if (!wasDragged) return;
+    slides = true;
+    InvalidateArrange();
+  }
+
+  private double Place(TabView tab, int index, double width) => held is { Mouse: { } mouse } now && now.Tab == tab
+    ? Math.Min(Math.Max(Math.Round(mouse - now.Grip * width), left), left + (tabs.Count - 1) * width) : left + index * width;
+
+  private void Arrange(TabView tab, double x, double width) {
+    var old = tab.Left + ((tab.RenderTransform as TranslateTransform)?.X ?? 0); // Also in the middle of a slide
+    var isHeld = held?.Tab == tab && held?.Mouse != null;
+    tab.Arrange(new(x, Look.Gap / 2, width, Look.StripHeight - Look.Gap / 2));
+    if (isHeld || slides && (!SystemParameters.ClientAreaAnimation || double.IsNaN(tab.Left))) tab.RenderTransform = Transform.Identity;
+    else if (slides && x != tab.Left) {
+      var slide = new TranslateTransform();
+      tab.RenderTransform = slide;
+      slide.BeginAnimation(TranslateTransform.XProperty, new System.Windows.Media.Animation.DoubleAnimation(old - x, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() });
+    }
+    tab.Left = x;
   }
 
   protected override Size MeasureOverride(Size room) {
@@ -218,10 +305,9 @@ sealed class TabStrip : Panel {
   protected override Size ArrangeOverride(Size size) {
     var x = size.Width;
     foreach (var button in (WindowButton[])[Close, Maximize, Minimize]) { x -= WindowButton.Side; button.Arrange(new(x, 0, WindowButton.Side, Look.StripHeight)); }
-    var left = Look.Gap;
-    var room = x - left - Look.Control - 4 * Look.Gap; // What is left beside the plus moves the window
-    var width = Math.Max(0, Math.Min(220, Math.Floor(room / Math.Max(1, tabs.Count))));
-    for (var i = 0; i < tabs.Count; i++) tabs[i].Arrange(new(left + i * width, Look.Gap / 2, width, Look.StripHeight - Look.Gap / 2));
+    var width = TabWidth(size.Width);
+    for (var i = 0; i < tabs.Count; i++) Arrange(tabs[i], Place(tabs[i], i, width), width);
+    slides = false;
     plus.Arrange(new(left + tabs.Count * width + Look.Gap, (Look.StripHeight - Look.Control) / 2, Look.Control, Look.Control));
     return size;
   }

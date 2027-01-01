@@ -52,7 +52,7 @@ sealed class Browser : Window {
       (Left, Top, Width, Height) = (below.Left + 30, below.Top + 30, below.Width, below.Height);
     } else WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-    Strip = new(this);
+    Strip = new(this) { OnMove = MoveTab };
     Row = new(this);
     logo = new(FocusAddress);
     (message.TextWrapping, message.TextAlignment, message.Margin) = (TextWrapping.Wrap, TextAlignment.Center, new(24, 96, 24, 0));
@@ -154,6 +154,14 @@ sealed class Browser : Window {
     tab.Close();
     Strip.Tabs = [.. tabs.Select(one => one.View)];
     if (tab == Active) Select(tabs[Math.Min(index, tabs.Count - 1)]); else Update();
+  }
+
+  private void MoveTab(int from, int to) {
+    var tab = tabs[from];
+    tabs.RemoveAt(from);
+    tabs.Insert(to, tab);
+    Strip.Tabs = [.. tabs.Select(one => one.View)];
+    Update();
   }
 
   private void Step(int by) => Select(tabs[(tabs.IndexOf(Active) + by + tabs.Count) % tabs.Count]);
@@ -650,7 +658,7 @@ sealed class Browser : Window {
     Activated += (_, _) => { LastUsed = Environment.TickCount64; if (IsEditing && Active?.IsEmpty == false && typing != "" && Row.Field.Text == typing) suggestions.Show(History.Shared.Suggest(typing), typing, Row.Box); };
     Deactivated += (_, _) => suggestions?.Hide();
     LocationChanged += (_, _) => { suggestions?.Hide(); toast?.Follow(); };
-    SizeChanged += (_, _) => { suggestions?.Hide(); panel?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
+    SizeChanged += (_, _) => { Strip.LetGo(); suggestions?.Hide(); panel?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
     StateChanged += (_, _) => { FitFrame(); if (WindowState == WindowState.Minimized) { suggestions?.Hide(); panel?.Close(); toast?.Hide(); } };
     Closed += (_, _) => {
       IsClosed = true;

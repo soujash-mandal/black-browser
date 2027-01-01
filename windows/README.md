@@ -19,6 +19,7 @@ If the app is open while you build, it offers the new version in the menu with t
 | Ctrl+T, Ctrl+N | New tab, new window |
 | Ctrl+click or middle click | Open a link, or the video of a card, in a new tab behind this one |
 | Ctrl+Shift+click | The same, and go to the new tab |
+| Drag a tab | Move it to another place in the row |
 | Ctrl+W | Close the tab |
 | Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
 | Ctrl+1 to Ctrl+8 | Go to that tab, Ctrl+9 to the last one |

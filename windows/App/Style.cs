@@ -241,6 +241,9 @@ class IconButton : Plate {
     Draw();
   }
 
+  /// For a button that something else watches the mouse for.
+  public bool LooksPressed { get => IsPressed; set => IsPressed = value; }
+
   protected virtual void Draw() {
     var icon = Icons.Make(name, size, IsEnabled ? Color : "faint", filled);
     icon.HorizontalAlignment = HorizontalAlignment.Center;
