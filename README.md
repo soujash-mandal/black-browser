@@ -103,6 +103,7 @@ The links and folders are kept on your Mac, in `~/Library/Application Support/Si
 
 Each video goes on from where you stopped it. The blue line on its picture shows how far that is. **Clear History** forgets that place. Back or Esc returns to the cards.
 
+Point at the line to see a small picture of that place, and click to go there.
 Click the video to pause it, and double-click to fill the screen. The controls go away while it plays and the mouse rests. These keys work in the player:
 
 | Key | |

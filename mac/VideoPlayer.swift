@@ -115,7 +115,9 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
   let time = NSTextField(labelWithString: "")
   private let message = NSTextField(wrappingLabelWithString: "")
   private let note = NSImageView()
-  private let bubble = BarView(NSColor(white: 0.1, alpha: 0.9)), bubbleTime = NSTextField(labelWithString: "")
+  let preview = SeekPreview()
+  private(set) var pictures: SeekPictures?
+  private var pointed: Double? // The part of the line that the preview is for
   let line = PlayerLine("Position"), volume = PlayerLine("Volume")
   private var back, play, less, more, sound, speed, float, whole: PanelButton!
 
@@ -172,12 +174,6 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     for label in [name, about] { label.lineBreakMode = .byTruncatingTail }
     time.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     time.textColor = .white
-    bubbleTime.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-    bubbleTime.textColor = .white
-    bubbleTime.alignment = .center
-    bubble.layer?.cornerRadius = 5
-    bubble.isHidden = true
-    bubble.addSubview(bubbleTime)
     message.alignment = .center
     message.textColor = NSColor(white: 0.82, alpha: 1)
     message.isHidden = true
@@ -186,19 +182,19 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     note.isHidden = !video.isSound
     [float, whole].forEach { $0.isHidden = video.isSound }
     volume.isHidden = true
-    for view in [top, bottom, back, name, about, line, play, less, more, sound, volume, time, speed, float, whole, bubble] as [NSView] { over.addSubview(view) }
+    for view in [top, bottom, back, name, about, line, play, less, more, sound, volume, time, speed, float, whole, preview] as [NSView] { over.addSubview(view) }
     [picture, note, message, over].forEach(addSubview)
 
     line.onMove = { [weak self] part in
       guard let self else { return }
       seek(part * length)
-      showBubble(part)
+      showPreview(part)
       show()
     }
     line.onStep = { [weak self] in self?.jump($0 * 5) }
     volume.onMove = { [weak self] in self?.setVolume($0) }
     volume.onStep = { [weak self] in self?.changeVolume($0 * 0.1) }
-    for slider in [line, volume] { slider.onEnd = { [weak self] in self?.bubble.isHidden = true; self?.show() } }
+    for slider in [line, volume] { slider.onEnd = { [weak self] in self?.showPreview(nil); self?.show() } }
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
     showState()
   }
@@ -243,7 +239,9 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     show()
     Task { [weak self] in
       let plays = await VideoScreen.canPlay(asset)
-      guard let self, !plays, self.player === player else { return }
+      guard let self, self.player === player else { return }
+      if plays { return await makePictures(asset) }
+      if video.isSound, (try? await asset.load(.isPlayable)) == true { return }
       stop()
       for view in [picture, note, bottom, line, play, less, more, sound, volume, time, speed, float, whole] as [NSView] { view.isHidden = true }
       message.stringValue = "This Mac can't play this format here. Download the video again in the quality marked “Best for Mac”, or open the file in another app."
@@ -257,8 +255,16 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     return true
   }
 
+  private func makePictures(_ asset: AVURLAsset) async {
+    guard !video.isSound, let length = try? await asset.load(.duration).seconds, length.isFinite, length > 0, player?.currentItem?.asset === asset else { return }
+    pictures = SeekPictures(asset, length: length)
+    pictures?.onNew = { [weak self] in if let self, let pointed { showPreview(pointed) } }
+  }
+
   func stop() {
     save()
+    pictures?.stop()
+    pictures = nil
     click?.cancel()
     rest?.invalidate()
     if let clock { player?.removeTimeObserver(clock) }
@@ -410,14 +416,14 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     if abs(now - savedAt) > 5, goal == nil, player?.currentItem?.status == .readyToPlay { save() } // The app may end at any time
   }
 
-  private func showBubble(_ part: Double?) {
-    bubble.isHidden = part == nil || length == 0
-    guard let part, length > 0 else { return }
-    bubbleTime.stringValue = VideoLibrary.clock(part * length)
-    let size = bubbleTime.intrinsicContentSize, width = ceil(size.width) + 12
-    let middle = line.frame.minX + PlayerLine.inset + part * (line.frame.width - 2 * PlayerLine.inset)
-    bubble.frame = NSRect(x: min(bounds.width - VideoScreen.side - width, max(VideoScreen.side, middle - width / 2)), y: line.frame.minY - 24, width: width, height: 22)
-    bubbleTime.frame = NSRect(x: 0, y: (22 - size.height) / 2, width: width, height: size.height)
+  private func showPreview(_ part: Double?) {
+    pointed = length > 0 ? part : nil
+    guard let pointed else { preview.isHidden = true; pictures?.forget(); return }
+    let image = pictures?.picture(at: pointed * length), bottom = line.frame.minY - 2, side = VideoScreen.side
+    var size = pictures?.ratio.map { SeekPreview.size($0, in: bounds.width) }
+    if let high = size?.height, bottom - high - 30 < about.frame.maxY || image == nil && pictures?.all.isEmpty == false { size = nil } // No room, or no picture
+    preview.show(VideoLibrary.clock(pointed * length), image, size: size, at: line.frame.minX + PlayerLine.inset + pointed * (line.frame.width - 2 * PlayerLine.inset),
+                 bottom: bottom, sides: side...max(side, bounds.width - side))
   }
 
   private func openVolume(_ open: Bool) {
@@ -481,7 +487,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
     mouse = point
     show()
     guard !line.isDragging, !volume.isDragging else { return }
-    showBubble(point.flatMap { line.frame.contains($0) ? line.part(at: $0.x - line.frame.minX) : nil })
+    showPreview(point.flatMap { line.frame.contains($0) ? line.part(at: $0.x - line.frame.minX) : nil })
     openVolume(point.map { sound.frame.union(volumeIsOpen ? volume.frame : sound.frame).insetBy(dx: -4, dy: -4).contains($0) } ?? false)
   }
 
