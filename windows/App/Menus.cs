@@ -82,7 +82,7 @@ static class Menus {
 
   // MARK: Collections
 
-  /// For the bookmark of a page that is saved already.
+  /// For the button of a page that is saved already.
   public static ContextMenu ForSaved(Browser browser, CollectionItem item) => Menu(
     Item("Show in Collections", () => browser.OpenCollection(item.Site)),
     FolderMenu("Move Site to Folder", item.Site, () => { browser.OpenCollection(item.Site); OwnPages.AddFolder(browser.Active, item.Site); }),

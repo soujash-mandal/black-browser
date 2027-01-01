@@ -102,11 +102,11 @@ function showCards() {
     el('h1', {}, siteIcon(site, 20), el('span.cut', {}, site), el('span.count.number', {}, String(items.length))),
     el('.grid', {}, ...items.map((item) => makeCard(item))),
   ]);
-  const how = 'Open a page there and click the bookmark at the top, or press Ctrl+D.';
+  const how = 'Open a page there and click the plus in the address bar, or press Ctrl+D.';
   if (!cards.length) parts.push(el('.empty', {}, folder && !state.sections.length ? `“${folder.name}” has no sites yet. Drag a site onto it, or choose Add Site in its menu.`
     : state.sections.length === 1 ? `Nothing saved from ${state.sections[0].site} yet. ${how}`
     : folder ? `Nothing saved from these sites yet. ${how}`
-    : 'Your saved links will be here, sorted by site. To save a page, click the bookmark at the top, or press Ctrl+D.'));
+    : 'Your saved links will be here, sorted by site. To save a page, click the plus in the address bar, or press Ctrl+D.'));
   grid.replaceChildren(...parts);
   grid.scrollTop = top;
   showProgress();

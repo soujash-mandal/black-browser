@@ -51,3 +51,4 @@ Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Sea
 
 `Core` has what needs no window: addresses, history, collections, the lists against ads. `App` has the windows and tabs. `Pages` has the app's own pages (history, collections, settings and the player). `Scripts/page.js` runs in web pages. `describe.js` and `youtube.js` come from `mac`, so both apps describe pages and block ads in the same way.
 The symbols are from [Lucide](https://lucide.dev), see `Pages/licence.txt`.
+`Test/Test.cs` uses the app by itself, with real keys and clicks. GitHub runs it on a real Windows after each push, see `.github/workflows/windows.yml`.

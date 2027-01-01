@@ -354,7 +354,7 @@ sealed class AddressRow : Panel {
     Reload = new(browser.ReloadOrStop);
     Video = new("video", "Video Tools", browser.OpenVideoPanel, 18) { Color = "dim" };
     Download = new(() => browser.OpenDownload()) { Color = "dim" };
-    Save = new("bookmark", "Save to Collection (Ctrl+D)", browser.SavePage, 17) { Color = "dim" };
+    Save = new("save", "Save to Collection (Ctrl+D)", browser.SavePage, 17) { Color = "dim" };
     Collection = new("stack", "Go to Collection", browser.OpenSiteCollection, 17) { Color = "dim" };
     Menu = new("more", "Menu", browser.OpenMenu, 18);
     ((Viewbox)Menu.Content).RenderTransformOrigin = new(0.5, 0.5);
@@ -418,7 +418,7 @@ sealed class AddressRow : Panel {
     Want(Save, save);
     Want(Collection, collection != null);
     Save.Label(isSaved ? "Saved to Collection (Ctrl+D)" : "Save to Collection (Ctrl+D)");
-    Save.Set("bookmark", filled: isSaved);
+    Save.Set(isSaved ? "saved" : "save", filled: isSaved);
     if (collection != null) Collection.Label($"Go to {collection} in Collections");
   }
 
