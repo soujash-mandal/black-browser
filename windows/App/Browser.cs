@@ -184,7 +184,10 @@ sealed class Browser : Window {
       object? icon = tab.IsEmpty ? null : own != null ? OwnPage.Icon(own) : tab.Icon ?? (object)"globe";
       tab.View.Show(title, icon, tab == Active, tab.HasSound, tab != Active && i + 1 < tabs.Count && tabs[i + 1] != Active);
       if (tab == Active) Title = title;
-      if (tab.Page != null) tab.Page.Visibility = tab == Active && tab.Place != null && tab.Error == "" ? Visibility.Visible : Visibility.Hidden;
+      if (tab.Page is not { } page) continue;
+      var wasVisible = page.Visibility == Visibility.Visible;
+      page.Visibility = tab == Active && tab.Place != null && tab.Error == "" ? Visibility.Visible : Visibility.Hidden;
+      if (!wasVisible && page.Visibility == Visibility.Visible) Dispatcher.BeginInvoke(() => { if (IsActive && tab == Active && !IsEditing) FocusPage(); }); // It could not take the keys before
     }
     message.Text = Active.Error;
     logo.Visibility = Active.IsEmpty && Active.Error == "" ? Visibility.Visible : Visibility.Collapsed;

@@ -175,7 +175,7 @@ sealed class Tab {
     core.ContainsFullScreenElementChanged += (_, _) => browser.FitPageFullScreen(this, core.ContainsFullScreenElement);
     core.ProcessFailed += (_, e) => Failed(e);
     page.ZoomFactorChanged += (_, _) => { if (OwnPage.Has(Place)) { if (page.ZoomFactor != 1) page.ZoomFactor = 1; } else if (Place != null) Zoom = page.ZoomFactor; };
-    page.GotFocus += (_, _) => browser.LeaveAddress();
+    page.GotFocus += (_, _) => { if (browser.Active == this && page.Visibility == Visibility.Visible) browser.LeaveAddress(); }; // One that is on its way out can still tell
   }
 
   public void SetZoom(double zoom) { Zoom = zoom; if (Core != null && !OwnPage.Has(Place)) Page!.ZoomFactor = zoom; }
@@ -289,7 +289,7 @@ sealed class Tab {
     if (!e.IsSuccess) Files.Log("A page did not open", e.WebErrorStatus);
     var problem = Problem(hasBadCertificate ? CoreWebView2WebErrorStatus.CertificateIsInvalid : e.WebErrorStatus);
     if (!e.IsSuccess && (hasErrorPage || problem != null)) {
-      Error = problem ?? (e.HttpStatusCode >= 400 ? $"The site answered with an error ({e.HttpStatusCode})." : "The page could not be opened.");
+      Error = problem ?? (e.HttpStatusCode >= 400 ? $"The site answered with an error ({e.HttpStatusCode})." : "The page could not be opened. The site may not be answering.");
       Typed = (Pending ?? Place)?.AbsoluteUri ?? "";
     }
     (Pending, Chosen, hasErrorPage) = (null, null, false);

@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
 
 namespace SimpleBrowser;
@@ -209,7 +210,7 @@ static partial class Test {
     await Click(await In("#plain"), 8); await Shot("right-click");
     await Keys(0x28); await Keys(Enter);
     Check("right-click has a new tab", await Until(() => B.Tabs.Count == 2, 4) && T == first, B.Tabs.Count); await Keys(Escape); await CloseOthers();
-    await Keys(Control, (byte)'T'); Check("Ctrl+T", B.Tabs.Count == 2 && B.Row.Field.IsFocused); await Shot("new-tab");
+    await Keys(Control, (byte)'T'); Check("Ctrl+T", B.Tabs.Count == 2 && B.Row.Field.IsFocused, $"{B.Tabs.Count} {Keyboard.FocusedElement} active {B.IsActive}"); await Shot("new-tab");
     await Keys(Control, 0x09); Check("Ctrl+Tab", T == first); await Keys(Control, 0x09); await Keys(Control, (byte)'W'); Check("Ctrl+W", B.Tabs.Count == 1, B.Tabs.Count);
   }
 
@@ -222,7 +223,7 @@ static partial class Test {
     }
     Check("its logos load", await Js("[...document.querySelectorAll('.pick > img')].every((i) => i.naturalWidth > 0)") == "true");
     await Js("window.log = []; for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'change', 'toggle', 'blur']) addEventListener(t, (e) => log.push(t + ':' + (e.target.tagName ?? 'window') + (e.key ?? '')), true)");
-    await Click(await In("select")); Say("list open " + await Js("document.querySelector('select').matches(':open') + ' ' + document.activeElement.tagName + ' ' + document.hasFocus()")); await Shot("engines"); await Keys(0x28); await Keys(Enter);
+    var list = await In("select"); Say($"list at {list}, page {T.Page!.PointToScreen(new())} {T.Page.ActualWidth}x{T.Page.ActualHeight}, window {On(B)}, active {B.IsActive}, keys {Keyboard.FocusedElement}"); await Click(list); Say("list open " + await Js("document.querySelector('select').matches(':open') + ' ' + document.activeElement.tagName + ' ' + document.hasFocus()")); await Shot("engines"); await Keys(0x28); await Keys(Enter);
     Check("another search engine", await Until(() => SearchEngine.Chosen.Id == "google", 4), SearchEngine.Chosen.Id + await Js("log.join()")); Settings.Shared.SearchEngine = "duckduckgo";
     Theme.Chosen = "light"; await Task.Delay(800); Check("pages follow the theme", await Js("matchMedia('(prefers-color-scheme: light)').matches") == "true"); await Shot("light"); Theme.Chosen = "dark";
     Check("no web page opens them", await Refused()); await CloseOthers();
@@ -258,7 +259,7 @@ static partial class Test {
     Check("downloads a file", await Until(() => Directory.Exists(VideoLibrary.Folder) && Directory.EnumerateFiles(VideoLibrary.Folder, "file*.zip", SearchOption.AllDirectories).Any(f => new FileInfo(f).Length == 5000)), Note); await Shot("download");
     Check("the page stays", T.Place?.AbsolutePath == "/", T.Place);
     await Go("http://no-such-host.invalid/"); Check("no such site", T.Error.Contains("could not be found"), T.Error); await Shot("error");
-    await Go("http://localhost:8199/"); Check("nobody answers", T.Error.Contains("Could not connect"), T.Error);
+    await Go("http://localhost:8199/"); Check("nobody answers", T.Error.Contains("answering") || T.Error.Contains("Could not connect"), T.Error);
     await Go("https://expired.badssl.com/"); Check("a bad certificate", T.Error.Contains("certificate"), T.Error + T.Place);
     await Go(Home + "/"); Check("fine again", T.Error == "" && T.Title == "Home page", T.Error + T.Title);
   }

@@ -203,7 +203,9 @@ static partial class OwnPages {
         if (tab.Own != "collections") break;
         store.Refresh();
         SendCollections(tab);
-        if (waiting.Remove(tab, out var all)) foreach (var one in all) Send(tab, one);
+        if (!waiting.Remove(tab, out var all)) break;
+        tab.Click("0"); // So that a video may start with its sound
+        foreach (var one in all) Send(tab, one);
         break;
       case "open" when Address.Parse(Text("url")) is { } url && Address.IsWeb(url): if (Is("newTab")) browser.NewTab(); browser.Open(url); break;
       case "clearHistory": App.Now.ClearHistory(browser); break;
