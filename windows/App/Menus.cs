@@ -32,6 +32,7 @@ static class Menus {
       Sub("History", [Item("Show All History", () => browser.Show("history"), "Ctrl+H"), Line(), .. latest]),
       Item("Collections", () => browser.Show("collections"), "Ctrl+J"),
       Item("Save to Collection", browser.SavePage, "Ctrl+D", browser.CanSave),
+      Item(browser.IsMarked ? "Remove Bookmark" : "Bookmark This Page", browser.ToggleBookmark, "Ctrl+Shift+D", browser.CanSave),
       Item("Downloads", Explorer.OpenDownloads),
       Item("Clear History…", () => app.ClearHistory(browser)),
       Line(),
@@ -79,6 +80,24 @@ static class Menus {
     Show();
     return item;
   }
+
+  // MARK: Bookmarks
+
+  public static ContextMenu ForBookmark(Browser browser, Bookmark bookmark) => Menu(
+    Item("Open in New Tab", () => browser.OpenTab(bookmark.Url, browser.Active, inFront: false)),
+    Item("Copy Address", () => Browser.Copy(bookmark.Url.AbsoluteUri)),
+    Line(),
+    Item("Rename…", () => browser.RenameBookmark(bookmark)),
+    Item("Remove", () => browser.RemoveBookmark(bookmark)));
+
+  /// Those that don't fit in the bar.
+  public static ContextMenu ForMoreBookmarks(IEnumerable<Bookmark> bookmarks, Action<Bookmark, bool, bool> open) => Menu([.. bookmarks.Select(bookmark => {
+    var isNew = false; var isFront = false;
+    var item = Item(bookmark.Title.Length > 60 ? bookmark.Title[..59] + "…" : bookmark.Title, () => open(bookmark, isNew, isFront), icon: SiteIcon.View(bookmark.Url));
+    item.PreviewMouseUp += (_, _) => (isNew, isFront) = (System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control), System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift));
+    item.ToolTip = bookmark.Url.AbsoluteUri;
+    return item;
+  })]);
 
   // MARK: Collections
 

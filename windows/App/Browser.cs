@@ -12,6 +12,7 @@ namespace SimpleBrowser;
 sealed class Browser : Window {
   public readonly TabStrip Strip;
   public readonly AddressRow Row;
+  public readonly BookmarksBar Marks;
   public readonly Grid Pages = new();
   /// What is below the bars.
   public readonly Grid Space = new() { ClipToBounds = true };
@@ -55,6 +56,10 @@ sealed class Browser : Window {
 
     Strip = new(this) { OnMove = MoveTab };
     Row = new(this);
+    Marks = new() {
+      OnOpen = (bookmark, isNew, isFront) => { if (isNew) OpenTab(bookmark.Url, Active, isFront); else Open(bookmark.Url); },
+      OnMove = Bookmarks.Shared.Move, OnMenu = (bookmark, view) => Open(Menus.ForBookmark(this, bookmark), view, new(0, 0, view.ActualWidth, view.ActualHeight), isLeft: true), OnMore = Open };
+    ShowBookmarks();
     logo = new(FocusAddress);
     shortcuts = new() { OnOpen = (url, isNew, isFront) => { if (isNew) OpenTab(url, Active, isFront); else Open(url); }, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, LogoView.Side + Shortcuts.Above, 0, 0) };
     (message.TextWrapping, message.TextAlignment, message.Margin) = (TextWrapping.Wrap, TextAlignment.Center, new(24, 96, 24, 0));
@@ -63,7 +68,8 @@ sealed class Browser : Window {
     foreach (var part in (UIElement[])[logo, shortcuts, message, Pages]) Space.Children.Add(part);
     DockPanel.SetDock(Strip, Dock.Top);
     DockPanel.SetDock(Row, Dock.Top);
-    foreach (var part in (UIElement[])[Strip, Row, Space]) all.Children.Add(part);
+    DockPanel.SetDock(Marks, Dock.Top);
+    foreach (var part in (UIElement[])[Strip, Row, Marks, Space]) all.Children.Add(part);
     Content = all;
 
     Listen();
@@ -72,6 +78,7 @@ sealed class Browser : Window {
     toast = new(this);
     suggestions = new(this) { OnPick = visit => Open(visit.Url) };
     Collections.Shared.Changed += CollectionsChanged;
+    Bookmarks.Shared.Changed += BookmarksChanged;
     CardDownloads.Changed += ShowVideoTools;
     Settings.Shared.AdsChanged += AdsChanged;
     Settings.Shared.SearchChanged += SearchChanged;
@@ -198,6 +205,7 @@ sealed class Browser : Window {
     Row.Reload.IsLoading = Active.IsLoading;
     if (!IsEditing) Write(Active.Typed != "" ? Active.Typed : Active.Url?.AbsoluteUri ?? "");
     ShowIcon();
+    Marks.Show(Bookmarks.Shared.All); // An icon may have arrived
     ShowVideoTools();
   }
 
@@ -264,6 +272,36 @@ sealed class Browser : Window {
     ShowShortcuts();
     foreach (var tab in tabs) { tab.Download.ForgetLostFile(); FindPicture(tab); }
     ShowVideoTools();
+  }
+
+  // MARK: Bookmarks
+
+  /// Without bookmarks there is no bar.
+  private void ShowBookmarks() {
+    var all = Bookmarks.Shared.All;
+    Marks.Show(all);
+    Marks.Visibility = all.Count > 0 && !isPageFullScreen ? Visibility.Visible : Visibility.Collapsed;
+    Row.HasLine = all.Count == 0;
+  }
+
+  private void BookmarksChanged() {
+    ShowBookmarks();
+    ShowVideoTools();
+    Dispatcher.BeginInvoke(() => toast?.Follow()); // The page is a little shorter or taller now
+  }
+
+  public bool IsMarked => WebPage is { } url && Bookmarks.Shared.For(url) != null;
+
+  /// For a page that is bookmarked already, it takes the bookmark away.
+  public void ToggleBookmark() {
+    if (WebPage is not { } url) return;
+    if (Bookmarks.Shared.For(url) is { } old) RemoveBookmark(old); else Bookmarks.Shared.Add(url, Address.CleanTitle(Active.Title));
+  }
+
+  public void RemoveBookmark(Bookmark bookmark) => ShowNote("Bookmark removed", undo: Bookmarks.Shared.Remove(bookmark.Id));
+
+  public void RenameBookmark(Bookmark bookmark) {
+    if (Ask.Text(this, "Rename Bookmark", Address.Shorten(bookmark.Url.AbsoluteUri), bookmark.Title, "Rename") is { } title) Bookmarks.Shared.Rename(bookmark.Id, title);
   }
 
   // MARK: Addresses
@@ -421,7 +459,7 @@ sealed class Browser : Window {
     var site = page == null ? null : VideoLibrary.Site(page);
     var saved = page == null ? null : Collections.Shared.For(page);
     var hasVideo = Active is { Video: not null, Own: null, Error: "" };
-    Row.Show(hasVideo || panel.ShownTab != null, hasVideo || mark != DownloadButton.Mark.None || IsShowing(download), page != null, saved != null, site != null && Collections.Shared.Has(site) ? site : null);
+    Row.Show(hasVideo || panel.ShownTab != null, hasVideo || mark != DownloadButton.Mark.None || IsShowing(download), page != null, saved != null, site != null && Collections.Shared.Has(site) ? site : null, page != null && Bookmarks.Shared.For(page) != null);
     if (panel.ShownDownload == Active.Download && download.IsAboutThisPage) panel.Item = item ?? saved;
     panel.Refresh();
   }
@@ -631,6 +669,7 @@ sealed class Browser : Window {
       (control, Key.L) or (ModifierKeys.None, Key.F6) => FocusAddress,
       (control, Key.R) or (ModifierKeys.None, Key.F5) => () => { if (CanReload) ReloadPage(); },
       (control, Key.D) => SavePage,
+      (control | shift, Key.D) => ToggleBookmark,
       (control, Key.J) => () => Show("collections"),
       (control, Key.H) or (control, Key.Y) => () => Show("history"),
       (control, Key.OemComma) => () => Show("settings"),
@@ -675,12 +714,13 @@ sealed class Browser : Window {
     Activated += (_, _) => { LastUsed = Environment.TickCount64; if (IsEditing && Active?.IsEmpty == false && typing != "" && Row.Field.Text == typing) suggestions.Show(History.Shared.Suggest(typing), typing, Row.Box); };
     Deactivated += (_, _) => suggestions?.Hide();
     LocationChanged += (_, _) => { suggestions?.Hide(); toast?.Follow(); };
-    SizeChanged += (_, _) => { Strip.LetGo(); suggestions?.Hide(); panel?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
+    SizeChanged += (_, _) => { Strip.LetGo(); Marks.LetGo(); suggestions?.Hide(); panel?.Close(); Dispatcher.BeginInvoke(() => toast?.Follow()); };
     StateChanged += (_, _) => { FitFrame(); if (WindowState == WindowState.Minimized) { suggestions?.Hide(); panel?.Close(); toast?.Hide(); } };
     Closed += (_, _) => {
       IsClosed = true;
       foreach (var tab in tabs) tab.Close();
       Collections.Shared.Changed -= CollectionsChanged;
+      Bookmarks.Shared.Changed -= BookmarksChanged;
       CardDownloads.Changed -= ShowVideoTools;
       Settings.Shared.AdsChanged -= AdsChanged;
       Settings.Shared.SearchChanged -= SearchChanged;
@@ -751,6 +791,7 @@ sealed class Browser : Window {
     isPageFullScreen = isOn;
     if (isOn) wasFullScreen = isFullScreen;
     Strip.Visibility = Row.Visibility = isOn ? Visibility.Collapsed : Visibility.Visible;
+    ShowBookmarks();
     if (isOn ? !isFullScreen : isFullScreen && !wasFullScreen) ToggleFullScreen();
   }
 }

@@ -10,7 +10,7 @@ jobs:
   test:
     runs-on: windows-latest
     timeout-minutes: 25
-    env: { PICTURES: 'suggestions,saved,alert,sign-in,video-tools,qualities,menu,wikipedia,float-frame' }
+    env: { PICTURES: 'page,bookmarks,bookmark-drag,bookmark-menu,bookmarks-more,saved,collections,player,menu' }
     defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v5

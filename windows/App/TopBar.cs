@@ -157,6 +157,7 @@ sealed class TabView : Panel {
     if (hasSound) sound.Arrange(isNarrow ? new(Look.Gap, middle - 8, 16, 16) : new(right - 18, middle - 8, 16, 16));
     if (hasSound && !isNarrow) right -= 18 + Look.Gap / 2;
     title.Opacity = right - left < 12 ? 0 : 1; // Not half a letter
+    title.MaxWidth = Math.Max(12, right - left); // The dots come only with this
     title.Arrange(new(left, middle - title.DesiredSize.Height / 2, Math.Max(0, right - left), title.DesiredSize.Height));
     line.Arrange(new(Math.Max(0, size.Width - 1), middle - 8, 1, 16));
     return size;
@@ -334,7 +335,7 @@ sealed class TabStrip : Panel {
 
 /// <summary>Back, forward, reload, the address, what can be done with the page, and the menu.</summary>
 sealed class AddressRow : Panel {
-  public readonly IconButton Back, Forward, Video, Save, Collection, Menu;
+  public readonly IconButton Back, Forward, Video, Save, Collection, Star, Menu;
   public readonly ReloadButton Reload;
   public readonly DownloadButton Download;
   public readonly TextBox Field = new();
@@ -343,7 +344,8 @@ sealed class AddressRow : Panel {
   private readonly TextBlock site = Look.Text(color: "dim"); // The address while nobody types in it
   private readonly Grid words;
   private readonly ContentControl icon = new() { Width = 16, Height = 16, Margin = new(Look.Gap, 0, Look.Gap, 0), Focusable = false };
-  private readonly Border under = new Border().With(Border.BackgroundProperty, "under");
+  private readonly Border under = new Border().With(Border.BackgroundProperty, "under"); // Not while the bookmarks are below
+  public bool HasLine { set => under.Visibility = value ? Visibility.Visible : Visibility.Hidden; }
   private readonly HashSet<IconButton> wanted = []; // Those that the page has a use for
 
   public AddressRow(Browser browser) {
@@ -356,6 +358,7 @@ sealed class AddressRow : Panel {
     Download = new(() => browser.OpenDownload()) { Color = "dim" };
     Save = new("save", "Save to Collection (Ctrl+D)", browser.SavePage, 17) { Color = "dim" };
     Collection = new("stack", "Go to Collection", browser.OpenSiteCollection, 17) { Color = "dim" };
+    Star = new("star", "Bookmark This Page (Ctrl+Shift+D)", browser.ToggleBookmark, 17) { Color = "dim" };
     Menu = new("more", "Menu", browser.OpenMenu, 18);
     ((Viewbox)Menu.Content).RenderTransformOrigin = new(0.5, 0.5);
     ((Viewbox)Menu.Content).RenderTransform = new RotateTransform(90); // One dot above the other
@@ -376,7 +379,7 @@ sealed class AddressRow : Panel {
     inside.MouseLeftButtonDown += (_, e) => { browser.FocusAddress(); e.Handled = true; };
     Box.With(Border.BackgroundProperty, "field").Child = inside;
     WindowChrome.SetIsHitTestVisibleInChrome(Box, true);
-    foreach (var part in (UIElement[])[Back, Forward, Reload, Box, Video, Download, Save, Collection, Menu, under]) Children.Add(part); // The page's buttons lie on the field
+    foreach (var part in (UIElement[])[Back, Forward, Reload, Box, Video, Download, Save, Collection, Star, Menu, under]) Children.Add(part); // The page's buttons lie on the field
     ShowSite();
   }
 
@@ -411,14 +414,17 @@ sealed class AddressRow : Panel {
     if (icon.Content is Image image) RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
   }
 
-  public void Show(bool video, bool download, bool save, bool isSaved, string? collection) {
+  public void Show(bool video, bool download, bool save, bool isSaved, string? collection, bool isMarked) {
     void Want(IconButton button, bool on) { if (on ? wanted.Add(button) : wanted.Remove(button)) InvalidateArrange(); }
     Want(Video, video);
     Want(Download, download);
     Want(Save, save);
     Want(Collection, collection != null);
+    Want(Star, save);
     Save.Label(isSaved ? "Saved to Collection (Ctrl+D)" : "Save to Collection (Ctrl+D)");
     Save.Set(isSaved ? "saved" : "save", filled: isSaved);
+    Star.Label(isMarked ? "Remove Bookmark (Ctrl+Shift+D)" : "Bookmark This Page (Ctrl+Shift+D)");
+    Star.Set("star", filled: isMarked);
     if (collection != null) Collection.Label($"Go to {collection} in Collections");
   }
 
@@ -439,8 +445,8 @@ sealed class AddressRow : Panel {
     var right = end;
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
     var count = Math.Max(0, (int)((end - x - 160) / Look.Control));
-    var shown = ((IconButton[])[Download, Save, Video, Collection]).Where(wanted.Contains).Take(count).ToHashSet();
-    foreach (var button in (IconButton[])[Collection, Save, Download, Video]) {
+    var shown = ((IconButton[])[Download, Save, Star, Video, Collection]).Where(wanted.Contains).Take(count).ToHashSet();
+    foreach (var button in (IconButton[])[Star, Collection, Save, Download, Video]) {
       if (!shown.Contains(button)) { button.Arrange(new(0, -100, 0, 0)); continue; } // Out of sight
       button.Arrange(At(right - Look.Control));
       right -= Look.Control;

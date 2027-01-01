@@ -32,6 +32,7 @@ Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Sea
 | Ctrl+H | History |
 | Ctrl+J | Collections |
 | Ctrl+D | Save the page to its collection |
+| Ctrl+Shift+D | Bookmark the page, or remove its bookmark |
 | Ctrl+, | Settings |
 | Ctrl+Plus, Ctrl+Minus and Ctrl+0 | Make the page larger, smaller or its actual size |
 | Ctrl+Shift+C | Copy the page for an AI chat |
@@ -40,6 +41,10 @@ Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Sea
 | Alt+0 | Normal speed |
 | Alt+P | Float the video on top, or put it back |
 | Alt+D | Show the qualities to download |
+
+## Bookmarks
+
+The star at the right of the address keeps a page in the bar below it, and a second click removes it. Drag a bookmark to put it somewhere else, Ctrl+click it for a new tab, and right-click it to rename or remove it. Those that don't fit are behind the arrows at the end.
 
 ## What differs from the Mac app
 

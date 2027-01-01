@@ -156,7 +156,7 @@ static partial class Test {
   // MARK: What is tried
 
   private static readonly (string, Func<Task>)[] parts = [
-    ("pages", Pages), ("tabs", Tabs), ("own pages", Own), ("ads", Ads), ("questions", Questions), ("files", FilesAndErrors), ("video", Videos), ("window", Windows), ("public sites", Sites_)];
+    ("pages", Pages), ("tabs", Tabs), ("bookmarks", Marks), ("own pages", Own), ("ads", Ads), ("questions", Questions), ("files", FilesAndErrors), ("video", Videos), ("window", Windows), ("public sites", Sites_)];
 
   private static async Task Pages() {
     await Shot("start");
@@ -212,6 +212,28 @@ static partial class Test {
     Check("right-click has a new tab", await Until(() => B.Tabs.Count == 2, 4) && T == first, B.Tabs.Count); await Keys(Escape); await CloseOthers();
     await Keys(Control, (byte)'T'); Check("Ctrl+T", B.Tabs.Count == 2 && B.Row.Field.IsFocused, $"{B.Tabs.Count} {Keyboard.FocusedElement} active {B.IsActive}"); await Shot("new-tab");
     await Keys(Control, 0x09); Check("Ctrl+Tab", T == first); await Keys(Control, 0x09); await Keys(Control, (byte)'W'); Check("Ctrl+W", B.Tabs.Count == 1, B.Tabs.Count);
+  }
+
+  private static async Task Marks() {
+    await CloseOthers(); await Go(Home + "/");
+    var high = T.Page!.ActualHeight;
+    await Click(On(B.Row.Star)); Check("the star adds a bookmark", Bookmarks.Shared.All is [{ Title: "Home page" }] && B.Marks.IsVisible, Bookmarks.Shared.All.Count); Check("the page makes room", high - T.Page.ActualHeight == 32, T.Page.ActualHeight - high);
+    Bookmarks.Shared.Add(new("https://example.com/"), "Example"); Bookmarks.Shared.Add(new(Home + "/second"), "Second page"); await Shot("bookmarks");
+    string Order() => string.Join(" ", Bookmarks.Shared.All.Select(one => one.Title[..1]));
+    var (from, to) = (On(B.Marks.Items[0]), On(B.Marks.Items[2]));
+    SetCursorPos((int)from.X, (int)from.Y); await Task.Delay(100); mouse_event(2, 0, 0, 0, 0);
+    for (var i = 1; i <= 10; i++) { SetCursorPos((int)(from.X + (to.X + 30 - from.X) * i / 10), (int)from.Y + 3); await Task.Delay(40); }
+    await Shot("bookmark-drag"); mouse_event(4, 0, 0, 0, 0); await Task.Delay(400);
+    Check("drags to the end", Order() == "E S H", Order()); Check("and didn't open it", T.Place?.AbsolutePath == "/" && B.Tabs.Count == 1);
+    await Click(On(B.Marks.Items[1])); Check("a click opens it", await Until(() => T.Place?.AbsolutePath == "/second"), T.Place);
+    await Click(On(B.Marks.Items[2]), 0x20); Check("middle click opens it behind", await Until(() => B.Tabs.Count == 2) && T == B.Tabs[0], B.Tabs.Count); await CloseOthers();
+    await Click(On(B.Marks.Items[0]), 8); await Shot("bookmark-menu"); for (var i = 0; i < 4; i++) await Keys(0x28); await Keys(Enter); Check("removes one from its menu", await Until(() => Order() == "S H", 4), Order());
+    await Keys(Control, Shift, (byte)'D'); Check("Ctrl+Shift+D removes it", Order() == "H" && Note == "Bookmark removed", Order() + Note);
+    Bookmarks.Shared.Rename(Bookmarks.Shared.All[0].Id, " A new name "); Check("renames", B.Marks.Items[0].Bookmark.Title == "A new name");
+    for (var i = 0; i < 45; i++) Bookmarks.Shared.Add(new($"https://site{i}.example/"), $"Site number {i}");
+    await Task.Delay(300); Check("the rest is in a menu", B.Marks.Fits is > 20 and < 46, B.Marks.Fits); await Click(On(B.Marks.More)); await Shot("bookmarks-more"); await Keys(Escape);
+    while (Bookmarks.Shared.All.Count > 0) Bookmarks.Shared.Remove(Bookmarks.Shared.All[0].Id);
+    await Task.Delay(300); Check("no bookmarks, no bar", !B.Marks.IsVisible && T.Page.ActualHeight == high, T.Page.ActualHeight);
   }
 
   private static async Task Own() {

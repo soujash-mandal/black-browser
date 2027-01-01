@@ -184,9 +184,14 @@ sealed class Tab {
 
   /// After the theme changed.
   public void Paint() {
-    var ground = Look.Color("ground");
-    if (Page != null) Page.DefaultBackgroundColor = System.Drawing.Color.FromArgb(ground.R, ground.G, ground.B);
+    PaintBack();
     Theme_Changed();
+  }
+
+  /// A site without a colour of its own counts on white, as its text is black.
+  private void PaintBack() {
+    var ground = Place == null || OwnPage.Has(Place) ? Look.Color("ground") : Colors.White;
+    if (Page != null) Page.DefaultBackgroundColor = System.Drawing.Color.FromArgb(ground.R, ground.G, ground.B);
   }
 
   /// Only while ads are blocked there.
@@ -269,6 +274,7 @@ sealed class Tab {
     (Pending, Typed, Chosen, Stopped, Press, IsFollowing, IsPlayerOpen) = (null, "", null, "", null, false, false);
     Videos.Clear();
     Page!.ZoomFactor = OwnPage.Has(Place) ? 1 : Zoom;
+    PaintBack();
     if (e.IsErrorPage) hasErrorPage = true;
     else {
       hasErrorPage = false;
