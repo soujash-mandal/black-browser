@@ -210,6 +210,7 @@ final class BrowserWindow: NSWindow {
   private func makeConfiguration() -> WKWebViewConfiguration {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = Browser.dataStore
+    configuration.applicationNameForUserAgent = UserAgent.name
     configuration.setURLSchemeHandler(OwnPageLoader.shared, forURLScheme: OwnPage.scheme)
     return configuration
   }
