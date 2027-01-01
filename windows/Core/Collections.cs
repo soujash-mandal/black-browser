@@ -105,6 +105,10 @@ sealed class Collections {
   public static IEnumerable<string> SitesIn(SiteFolder folder) => Sorted(folder.Sites);
   public SiteFolder? FolderOf(string site) => kept.Folders.FirstOrDefault(folder => folder.Sites.Contains(site));
   public bool Has(string site) => Items.Any(item => item.Site == site) || kept.Sites.Contains(site) || FolderOf(site) != null;
+  /// The sites with the latest links, for an empty tab, and where each begins.
+  public IEnumerable<(string Site, Uri Home)> LatestSites(int most) => Items.Select(item => item.Link).OfType<SavedLink>().Where(link => Address.IsWeb(link.Address)).DistinctBy(link => link.Site).Take(most)
+    .Select(link => (link.Site, new Uri(link.Site == "youtube.com" ? "https://www.youtube.com/" : link.Address.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped) + "/"))); // Its links can be to youtu.be
+
   public IEnumerable<CollectionItem> Of(string site) => Items.Where(item => item.Site == site);
 
   public string AddFolder(string name = "New Folder") {

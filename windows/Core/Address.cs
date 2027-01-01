@@ -16,10 +16,17 @@ static class OwnPage {
   public static string? Name(Uri? url) => Has(url) && url!.AbsolutePath is "" or "/" && url!.Query == "" && url.Fragment == "" && url.UserInfo == "" && url.IsDefaultPort && All.Contains(url.Host) ? url.Host : null;
 }
 
+/// <summary>Where words typed in the address field go, for the whole app. The id is also the name of the logo's file, and the text goes at the end of the address.</summary>
+sealed record SearchEngine(string Id, string Title, string Address) {
+  public static readonly SearchEngine[] All = [
+    new("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q="), new("google", "Google", "https://www.google.com/search?q="),
+    new("bing", "Bing", "https://www.bing.com/search?q="), new("brave", "Brave Search", "https://search.brave.com/search?q=")];
+  public static SearchEngine Chosen => All.FirstOrDefault(engine => engine.Id == Settings.Shared.SearchEngine) ?? All[0];
+}
+
 /// <summary>What is typed in the address field.</summary>
 static partial class Address {
-  private const string searchEngine = "https://duckduckgo.com/?q="; // The text goes at the end
-  public static bool IsSearch(Uri? url) => url?.AbsoluteUri.StartsWith(searchEngine, StringComparison.Ordinal) ?? true;
+  public static bool IsSearch(Uri? url) => url?.AbsoluteUri.StartsWith(SearchEngine.Chosen.Address, StringComparison.Ordinal) ?? true;
 
   public static Uri? Parse(string? text) => Uri.TryCreate(text, UriKind.Absolute, out var url) ? url : null;
   public static bool IsWeb(Uri? url) => url is { IsAbsoluteUri: true } && (url.Scheme == "http" || url.Scheme == "https");
@@ -27,7 +34,7 @@ static partial class Address {
   /// An address, or else a search. Nothing if it is empty.
   public static Uri? Typed(string text) {
     text = text.Trim();
-    return text == "" ? null : From(text) ?? new Uri(searchEngine + Uri.EscapeDataString(text));
+    return text == "" ? null : From(text) ?? new Uri(SearchEngine.Chosen.Address + Uri.EscapeDataString(text));
   }
 
   private const string word = @"[\p{L}\p{M}\p{N}_-]+", name = @"(?![\d.]+(?:[:/?#]|$))" + word; // Not a number, such as 3.14 or 24/7
@@ -53,6 +60,12 @@ static partial class Address {
     var isLocal = plain.Host == "localhost" || plain.Host.EndsWith(".localhost") || plain.HostNameType == UriHostNameType.IPv6 || Numbers().IsMatch(plain.Host);
     return isLocal ? plain : Uri.TryCreate("https://" + text, UriKind.Absolute, out var safe) ? safe : null;
   }
+
+  [GeneratedRegex(@"^(?:https://|(?<start>http://))(?<start>[^/?#@]*@)?(?<start>www\.)?(?<name>\[[^\]]+\]|[^/?#:]+)(?<rest>.*)$", RegexOptions.Singleline)] private static partial Regex Whole();
+
+  /// What comes before the site's name, the name, and the rest. Without https://, but one without encryption keeps its http://. Nothing if it is not the address of a website.
+  public static (string Start, string Name, string End)? Parts(string address) => Parse(address) is { Host: not "" } && Whole().Match(address) is { Success: true } match
+    ? (string.Concat(match.Groups["start"].Captures), match.Groups["name"].Value, match.Groups["rest"].Value) : null;
 
   /// As people type it: without https:// or www.
   public static string Shorten(string address) {

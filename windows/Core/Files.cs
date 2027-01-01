@@ -76,6 +76,7 @@ static class Files {
 sealed class Settings {
   private sealed class Kept {
     public string Theme { get; set; } = "windows";
+    public string SearchEngine { get; set; } = "duckduckgo";
     public List<string> SitesWithAds { get; set; } = [];
     public HashSet<string> OpenedFromSites { get; set; } = [];
     public Dictionary<string, double[]> VideoPlaces { get; set; } = [];
@@ -91,6 +92,8 @@ sealed class Settings {
   private void Save() => Files.WriteJson(file, kept);
 
   public string Theme { get => kept.Theme; set { kept.Theme = value; Save(); } }
+  public string SearchEngine { get => kept.SearchEngine; set { kept.SearchEngine = value; Save(); SearchChanged?.Invoke(); } }
+  public event Action? SearchChanged;
   public double VideoVolume { get => kept.VideoVolume; set { kept.VideoVolume = Math.Clamp(value, 0, 1); Save(); } }
 
   /// When something was last done with a list of ads.

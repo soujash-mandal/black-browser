@@ -12,6 +12,8 @@ The app is one file and needs no setup. Windows may warn about an unknown publis
 
 If the app is open while you build, it offers the new version in the menu with three dots.
 
+Words typed in the address bar go to DuckDuckGo, or to Google, Bing or Brave Search if you choose one in Settings. An empty tab shows the last sites you saved to Collections.
+
 ## Shortcuts
 
 | Shortcut | Action |

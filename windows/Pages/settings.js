@@ -19,15 +19,23 @@ function themes({ themes, theme }) {
   } }, ...themes.map(({ id, title }) => el('button', { type: 'button', role: 'radio', tabIndex: -1, 'aria-checked': String(id === theme), onclick: () => pick(id) }, title)));
 }
 
+// Each search engine has its logo, in the list too where the engine can show that.
+function searchEngines({ engines, engine }) {
+  const logo = (id) => el('img', { src: `/${id}.png`, alt: '', width: 16, height: 16 });
+  return el('label.pick', {}, logo(engine), el('select', { 'aria-label': 'Search engine', onchange: (event) => post('engine', { id: event.target.value }) },
+    ...engines.map(({ id, title }) => el('option', { value: id, selected: id === engine }, logo(id), title))), icon('down', 14));
+}
+
 on.settings = (data) => {
   const now = JSON.stringify(data);
   if (now === shown) return;
   shown = now;
-  const all = () => [...main.querySelectorAll('button:not([tabindex="-1"]), [tabindex="0"]')];
+  const all = () => [...main.querySelectorAll('button:not([tabindex="-1"]), [tabindex="0"], select')];
   const at = all().indexOf(document.activeElement), top = main.scrollTop;
   const { sites, folder, version, update, hasToWait } = data;
   main.replaceChildren(
     group('Appearance', [row('Theme', '', themes(data))]),
+    group('Search', [row('Search engine', 'Words you type in the address bar go to it when you press Enter.', searchEngines(data))]),
     group('Ads', sites.length ? sites.map((site) => row(site, 'Ads are shown here', button('Block Ads', () => post('blockAds', { site }), 'Block ads on ' + site))) : [row('Ads are blocked on every site.')],
       'To show ads on a site, open it and turn off Block Ads on This Site in the menu.' + (sites.length ? ' Pages that are open change when you reload them.' : '')),
     group('Downloads', [row('Downloads folder', folder + ', in a folder for each site', button('Show in File Explorer', () => post('downloads'), 'Show downloads in File Explorer'))]),

@@ -18,6 +18,7 @@ sealed class Browser : Window {
   private readonly DockPanel all = new();
   private readonly TextBlock message = Look.Text(size: 13, color: "dim");
   private readonly LogoView logo; // In the middle of an empty tab
+  private readonly Shortcuts shortcuts; // Below it
   private readonly List<Tab> tabs = [];
   private readonly VideoPanel panel;
   private readonly Toast toast;
@@ -55,10 +56,11 @@ sealed class Browser : Window {
     Strip = new(this) { OnMove = MoveTab };
     Row = new(this);
     logo = new(FocusAddress);
+    shortcuts = new() { OnOpen = (url, isNew, isFront) => { if (isNew) OpenTab(url, Active, isFront); else Open(url); }, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, LogoView.Side + Shortcuts.Above, 0, 0) };
     (message.TextWrapping, message.TextAlignment, message.Margin) = (TextWrapping.Wrap, TextAlignment.Center, new(24, 96, 24, 0));
     message.VerticalAlignment = VerticalAlignment.Top;
     Space.With(Panel.BackgroundProperty, "ground");
-    foreach (var part in (UIElement[])[logo, message, Pages]) Space.Children.Add(part);
+    foreach (var part in (UIElement[])[logo, shortcuts, message, Pages]) Space.Children.Add(part);
     DockPanel.SetDock(Strip, Dock.Top);
     DockPanel.SetDock(Row, Dock.Top);
     foreach (var part in (UIElement[])[Strip, Row, Space]) all.Children.Add(part);
@@ -72,6 +74,7 @@ sealed class Browser : Window {
     Collections.Shared.Changed += CollectionsChanged;
     CardDownloads.Changed += ShowVideoTools;
     Settings.Shared.AdsChanged += AdsChanged;
+    Settings.Shared.SearchChanged += SearchChanged;
     Theme.Changed += Repaint;
     PaintFrame();
     NewTab();
@@ -185,6 +188,7 @@ sealed class Browser : Window {
     }
     message.Text = Active.Error;
     logo.Visibility = Active.IsEmpty && Active.Error == "" ? Visibility.Visible : Visibility.Collapsed;
+    ShowShortcuts();
     Row.Back.IsEnabled = Active.CanGoBack;
     Row.Forward.IsEnabled = Active.CanGoForward;
     Row.Reload.IsEnabled = CanReload;
@@ -192,6 +196,13 @@ sealed class Browser : Window {
     if (!IsEditing) Write(Active.Typed != "" ? Active.Typed : Active.Url?.AbsoluteUri ?? "");
     ShowIcon();
     ShowVideoTools();
+  }
+
+  private void ShowShortcuts() {
+    shortcuts.Visibility = logo.Visibility;
+    if (logo.Visibility != Visibility.Visible) return;
+    shortcuts.Show(Collections.Shared.LatestSites(Shortcuts.Most));
+    logo.Margin = new(0, 0, 0, shortcuts.IsEmpty ? 0 : Shortcuts.Above + Shortcuts.High); // The two together are in the middle
   }
 
   // MARK: The app's own pages
@@ -247,6 +258,7 @@ sealed class Browser : Window {
   }
 
   private void CollectionsChanged() {
+    ShowShortcuts();
     foreach (var tab in tabs) { tab.Download.ForgetLostFile(); FindPicture(tab); }
     ShowVideoTools();
   }
@@ -266,8 +278,10 @@ sealed class Browser : Window {
   private void ShowIcon() {
     var shown = Row.Field.Text;
     if (Active.Url is { } url && shown == url.AbsoluteUri && url.Host == Active.IconSite && Active.Icon != null) Row.SetIcon(Active.Icon);
-    else { var typed = TypedUrl(shown); Row.SetIcon(OwnPage.Name(typed) is { } own ? OwnPage.Icon(own) : Address.IsSearch(typed) ? AddressRow.SearchLogo : SiteIcon.Or(typed)); }
+    else { var typed = TypedUrl(shown); if (Address.IsSearch(typed)) Row.SetSearchIcon(); else Row.SetIcon(OwnPage.Name(typed) is { } own ? OwnPage.Icon(own) : SiteIcon.Or(typed)); }
   }
+
+  private void SearchChanged() { Row.ShowEngine(); ShowIcon(); }
 
   /// What the address field stands for: an address, or else a search. Nothing if it is empty.
   private Uri? TypedUrl(string text) => completion is { } known && known.Text == text.Trim() ? known.Url : Address.Typed(text);
@@ -666,6 +680,7 @@ sealed class Browser : Window {
       Collections.Shared.Changed -= CollectionsChanged;
       CardDownloads.Changed -= ShowVideoTools;
       Settings.Shared.AdsChanged -= AdsChanged;
+      Settings.Shared.SearchChanged -= SearchChanged;
       Theme.Changed -= Repaint;
     };
     Loaded += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(Hook);

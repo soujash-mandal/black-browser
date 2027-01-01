@@ -38,6 +38,7 @@ static class Theme {
 /// <summary>Sizes and colours. They are those of the Mac app.</summary>
 static class Look {
   public const double Gap = 8; // Every margin, and every space between controls
+  public const double Tight = 2; // Between buttons that belong together
   public const double Control = 28;
   public const double Radius = 8;
   public const double StripHeight = 40;
@@ -49,7 +50,8 @@ static class Look {
     ("strip", "#171717", "#e4e4e6"), // Behind the tabs
     ("front", "#2e2e2e", "#fbfbfc"), // The selected tab and the address row, so they read as one piece. Also what comes over a page
     ("field", "#171717", "#ebebed"), // The address
-    ("ground", "#000000", "#ffffff"), // An empty tab, and what is behind a web page
+    ("ground", "#171717", "#ffffff"), // An empty tab, and what is behind a web page
+    ("raised", "#2e2e2e", "#ebebed"), // What stands out on that
     ("text", "#ededed", "#1f1f21"),
     ("dim", "#9e9e9e", "#616165"),
     ("faint", "#666666", "#a5a5a8"), // What can't be used now

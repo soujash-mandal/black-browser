@@ -11,7 +11,7 @@ static partial class OwnPages {
   public const string VideoHost = "saved.simple-browser.invalid";
   private const int chunk = 4 << 20;
   private const string csp = "default-src 'none'; script-src simple-browser:; style-src simple-browser:; img-src simple-browser: data: blob:; media-src https://" + VideoHost;
-  private static readonly Dictionary<string, string> kinds = new() { [".html"] = "text/html", [".css"] = "text/css", [".js"] = "text/javascript", [".mp4"] = "video/mp4", [".m4v"] = "video/mp4", [".mov"] = "video/mp4", [".m4a"] = "audio/mp4", [".mp3"] = "audio/mpeg", [".aac"] = "audio/aac", [".wav"] = "audio/wav", [".flac"] = "audio/flac" };
+  private static readonly Dictionary<string, string> kinds = new() { [".html"] = "text/html", [".css"] = "text/css", [".js"] = "text/javascript", [".png"] = "image/png", [".mp4"] = "video/mp4", [".m4v"] = "video/mp4", [".mov"] = "video/mp4", [".m4a"] = "audio/mp4", [".mp3"] = "audio/mpeg", [".aac"] = "audio/aac", [".wav"] = "audio/wav", [".flac"] = "audio/flac" };
 
   // MARK: Files
 
@@ -84,11 +84,12 @@ static partial class OwnPages {
     CardDownloads.Changed += () => Later("progress", () => { foreach (var tab in Open("collections")) Send(tab, new { show = "progress", items = Progress() }); });
     void Settings() => Later("settings", () => { foreach (var tab in Open("settings")) SendSettings(tab); });
     SimpleBrowser.Settings.Shared.AdsChanged += Settings;
+    SimpleBrowser.Settings.Shared.SearchChanged += Settings;
     Theme.Changed += Settings;
   }
 
   private static void SendSettings(Tab tab) => Send(tab, new {
-    show = "settings", themes = Theme.All.Select(theme => new { id = theme.Id, title = theme.Title }), theme = Theme.Chosen, sites = Settings.Shared.SitesWithAds,
+    show = "settings", themes = Theme.All.Select(theme => new { id = theme.Id, title = theme.Title }), theme = Theme.Chosen, engines = SearchEngine.All.Select(engine => new { id = engine.Id, title = engine.Title }), engine = SearchEngine.Chosen.Id, sites = Settings.Shared.SitesWithAds,
     folder = VideoLibrary.Folder, version = Update.Running, update = Update.Waiting, hasToWait = Update.HasToWait });
 
   private static void SendHistory(Tab tab, string text, int count, int number) {
@@ -212,6 +213,7 @@ static partial class OwnPages {
       // Settings
       case "settings": SendSettings(tab); break;
       case "theme" when Theme.All.Any(theme => theme.Id == Text("id")): Theme.Chosen = Text("id"); break;
+      case "engine" when SearchEngine.All.Any(engine => engine.Id == Text("id")): Settings.Shared.SearchEngine = Text("id"); break;
       case "blockAds": Settings.Shared.BlockAds(Text("site")); break;
       case "downloads": Explorer.OpenDownloads(); break;
       case "update": App.Now.UpdateApp(browser); break;
