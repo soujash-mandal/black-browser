@@ -145,6 +145,7 @@ import AppKit
       item("Collections", #selector(Browser.openCollections(_:)), "j"),
       item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
       item("Bookmark This Page", #selector(Browser.toggleBookmark(_:)), "d", [.command, .shift]),
+      item("Hide Bookmarks Bar", #selector(Browser.toggleBookmarksBar(_:)), "b", [.command, .shift]),
       item("Downloads", #selector(showDownloads(_:)), ""),
       item("Clear History…", #selector(clearHistory(_:)), ""),
       .separator(),
@@ -217,6 +218,7 @@ import AppKit
       ]),
       ("View", [
         item("Reload", #selector(Browser.reloadPage(_:)), "r"),
+        item("Hide Bookmarks Bar", #selector(Browser.toggleBookmarksBar(_:)), "b", [.command, .shift]),
         item("Block Ads on This Site", #selector(Browser.toggleAds(_:)), ""),
         item("Collections", #selector(Browser.openCollections(_:)), "j"),
         .separator(),

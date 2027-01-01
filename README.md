@@ -34,6 +34,7 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | Cmd+J | Collections |
 | Cmd+D | Save the page to Collections and choose its folders |
 | Cmd+Shift+D | Bookmark the page, or remove its bookmark |
+| Cmd+Shift+B | Hide or show the bookmarks bar |
 | Cmd+, | Settings |
 | Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
@@ -101,7 +102,7 @@ Save only videos that you have the right to save.
 
 ## Bookmarks
 
-Click the star at the right of the address to keep a page in the bar below it. Click the star again to remove it. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark.
+Click the star at the right of the address to keep a page in the bar below it. Click the star again to remove it. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark. **Cmd+Shift+B** hides it in every window, and shows it again.
 
 Drag a bookmark to put it somewhere else in the bar. Click it to open the page, or Cmd+click to open it in a new tab. Right-click it to rename or remove it. With many bookmarks the names get shorter, and those that don't fit are behind the arrows at the end. The list is kept in a file on this Mac.
 

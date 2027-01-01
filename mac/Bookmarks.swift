@@ -10,6 +10,15 @@ struct Bookmark: Codable, Hashable {
 @MainActor final class Bookmarks {
   static var shared = Bookmarks(in: History.shared.folder), shortcuts = Bookmarks(in: History.shared.folder, named: "shortcuts")
   static let changed = Notification.Name("BookmarksChanged")
+
+  /// Cmd+Shift+B hides the bar, in every window.
+  static var hidesBar: Bool {
+    get { UserDefaults.standard.bool(forKey: "hidesBookmarksBar") }
+    set {
+      UserDefaults.standard.set(newValue, forKey: "hidesBookmarksBar")
+      NotificationCenter.default.post(name: changed, object: nil)
+    }
+  }
   private let file: URL?
   private(set) var all: [Bookmark] = []
 
@@ -279,7 +288,14 @@ extension Browser {
   /// For a page that is bookmarked already, it takes the bookmark away.
   @objc func toggleBookmark(_ sender: Any?) {
     guard let url = webPage else { return }
-    if let old = Bookmarks.shared.bookmark(for: url) { removeBookmark(old) } else { Bookmarks.shared.add(url, title: VideoInfo.clean(active.page.title ?? "")) }
+    if let old = Bookmarks.shared.bookmark(for: url) { return removeBookmark(old) }
+    Bookmarks.shared.add(url, title: VideoInfo.clean(active.page.title ?? ""))
+    if Bookmarks.hidesBar { showNote("Bookmarked", button: "Show Bar") { Bookmarks.hidesBar = false } }
+  }
+
+  @objc func toggleBookmarksBar(_ sender: Any?) {
+    if Bookmarks.shared.all.isEmpty { return showNote("No bookmarks yet. Click the star to add a page.") }
+    Bookmarks.hidesBar.toggle()
   }
 
   private func removeBookmark(_ bookmark: Bookmark) { showNote("Bookmark removed", undo: Bookmarks.shared.remove(bookmark.id)) }
@@ -301,6 +317,8 @@ extension Browser {
       .separator(),
       ActionItem("Rename…") { [weak self] in self?.renameBookmark(bookmark) },
       ActionItem("Remove") { [weak self] in self?.removeBookmark(bookmark) },
+      .separator(),
+      ActionItem("Hide Bookmarks Bar") { Bookmarks.hidesBar = true },
     ]
     return menu
   }
