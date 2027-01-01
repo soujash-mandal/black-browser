@@ -156,6 +156,7 @@ sealed class Tab {
     };
     core.FrameCreated += (_, e) => Watch(e.Frame);
     core.FrameNavigationStarting += (_, e) => StartingFrame(e);
+    core.ContextMenuRequested += (_, e) => AddTabItem(e);
     core.NewWindowRequested += (_, e) => browser.OpenWindow(this, e);
     core.WindowCloseRequested += (_, _) => browser.Close(this);
     core.DownloadStarting += (_, e) => {
@@ -196,12 +197,12 @@ sealed class Tab {
     else if (!isOn && youtube != null) { Core.RemoveScriptToExecuteOnDocumentCreated(youtube); youtube = null; }
   }
 
-  public async void Load(Uri url) {
-    (Chosen, Pending, IsLoading, Error, Typed) = (url, url, true, "", "");
+  public async void Load(Uri url, bool isChosen = true) {
+    (Chosen, Pending, IsLoading, Error, Typed) = (isChosen ? url : null, url, true, "", "");
     browser.Update();
     try {
       await Ensure();
-      if (Chosen == url) Core!.Navigate(url.AbsoluteUri);
+      if (Pending == url) Core!.Navigate(url.AbsoluteUri);
     } catch (OperationCanceledException) {
     } catch (Exception error) {
       if (isClosed) return;
@@ -328,6 +329,29 @@ sealed class Tab {
     });
   }
 
+  /// For a right-click. The engine has an item for a link itself, which would open the tab in front.
+  private async void AddTabItem(CoreWebView2ContextMenuRequestedEventArgs e) {
+    if (Core == null || OwnPage.Has(Place)) return;
+    var wait = e.GetDeferral();
+    try {
+      await Task.Delay(50); // What the page's script says about the click can come a little later
+      if (isClosed || Core == null) return;
+      CoreWebView2ContextMenuItem Item(string title, Uri url) {
+        var item = Core.Environment.CreateContextMenuItem(title, null, CoreWebView2ContextMenuItemKind.Command);
+        item.CustomItemSelected += (_, _) => browser.Dispatcher.BeginInvoke(() => browser.OpenTab(url, this, inFront: false));
+        return item;
+      }
+      var index = e.MenuItems.ToList().FindIndex(item => item.Name == "openLinkInNewWindow");
+      if (Press?.Link is { } link && Address.IsWeb(link) && e.ContextMenuTarget.HasLinkUri) {
+        if (index >= 0) e.MenuItems.RemoveAt(index);
+        e.MenuItems.Insert(Math.Max(0, index), Item("Open Link in New Tab", link));
+      } else if (index < 0 && Press?.Card is { } card && Address.IsWeb(card)) {
+        e.MenuItems.Insert(0, Item(Press.IsVideo ? "Open Video in New Tab" : "Open Link in New Tab", card));
+        e.MenuItems.Insert(1, Core.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+      }
+    } catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException) { Files.Log("The menu could not be changed", error); } finally { wait.Complete(); }
+  }
+
   // MARK: What the page loads
 
   private void Requested(CoreWebView2WebResourceRequestedEventArgs e) {
@@ -376,8 +400,9 @@ sealed class Tab {
         if (page != null && Address.IsWeb(page) && AdBlocker.Styles(page, isTop ? page : Place ?? page) is not "" and var css) Send(JsonSerializer.Serialize(new { ask = "hide", css }));
         break;
       case "press":
-        Press = new(Address.Parse(Text(message, "url")), Is(message, "isForm"));
+        Press = new(Address.Parse(Text(message, "url")), Is(message, "isForm")) { Card = Address.Parse(Text(message, "card")), IsVideo = Is(message, "isVideo") };
         IsAsked = true; // It is in use, so it stays
+        if (Address.Parse(Text(message, "tab")) is { } wanted) browser.Dispatcher.BeginInvoke(() => browser.OpenTab(wanted, this, Is(message, "inFront")));
         break;
       case "moved":
         if (Text(message, "how") == "push" && Place != null) Moved();

@@ -103,7 +103,7 @@ static class Menus {
     void Add(string title, Action run) => menu.Items.Add(Item(title, run));
     if (item.Video is { } video) Add("Play", () => OwnPages.Play(tab, video));
     if (item.Link is { } link) {
-      Add("Open Page", () => { browser.NewTab(); browser.Open(link.Address); });
+      Add("Open in New Tab", () => { browser.NewTab(); browser.Open(link.Address); });
       Add("Copy Link", () => Browser.Copy(link.Address.AbsoluteUri));
       if (link.HasVideo && CardDownloads.For(link.Id)?.IsRunning != true) Add(item.Video == null ? "Download…" : "Replace Quality…", () => browser.OpenPanel(CardDownloads.Start(link, browser), item, place));
     }

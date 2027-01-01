@@ -37,9 +37,81 @@
     const part = Math.max(width, 0) * Math.max(height, 0) / (innerWidth * innerHeight);
     return part < 0.7 && !(isEmpty(el) && (part > 0.2 || el.parentElement === document.body));
   };
-  const look = (event) => {
-    if (!event.isTrusted) return; // A script, not the person
+
+  // The link of a card, found from anywhere on the card.
+  const up = (el) => el.assignedSlot ?? el.parentElement ?? el.getRootNode().host;
+  const above = (el) => { const all = []; for (; el; el = up(el)) all.push(el); return all; };
+  const inside = (el, what) => [el, ...(el.shadowRoot ? [el.shadowRoot] : [])].flatMap((root) => [
+    ...root.querySelectorAll(what), ...[...root.querySelectorAll('*')].filter((n) => n.shadowRoot).flatMap((n) => inside(n.shadowRoot, what))]);
+  const size = (el) => { const { width, height } = el.getBoundingClientRect(); return width * height; };
+  const pictures = 'img, video, canvas';
+  const isPicture = (el) => { const { width, height } = el.getBoundingClientRect(); return width >= 80 && height >= 45; };
+  const isSmall = (el) => !el.matches('html, body, main') && size(el) < innerWidth * innerHeight / 2; // No more than a card
+  const goal = (link) => {
+    const url = new URL(link.getAttribute('href'), document.baseURI);
+    return /^https?:$/.test(url.protocol) && !link.hasAttribute('download') && !(url.hash && url.href.split('#')[0] === location.href.split('#')[0]) ? url.href : '';
+  };
+  const canUse = (link) => { try { return goal(link) && isClear(link); } catch { return false; } };
+  const at = (x, y, root = document, seen = new Set()) => {
+    seen.add(root);
+    return root.elementsFromPoint(x, y).flatMap((el) => el.shadowRoot && !seen.has(el.shadowRoot) ? [...at(x, y, el.shadowRoot, seen), el] : [el]);
+  };
+  const controls = 'button, input, select, textarea, label, summary, dialog, [contenteditable], [aria-modal=true], '
+    + ['button', 'menu', 'menuitem', 'dialog', 'listbox', 'option', 'slider', 'switch', 'checkbox', 'tab', 'textbox'].map((role) => `[role=${role}]`).join();
+  const findCard = (event, path) => {
+    // Not past a button, a field or a menu, which have a use of their own
+    const isFree = (link) => { const around = above(link); return !path.some((el) => el.matches(controls) && !around.includes(el)); };
+    for (const under of at(event.clientX, event.clientY)) {
+      const link = under.closest('a[href]');
+      if (!link || !canUse(link)) continue;
+      const around = above(link), box = path.find((el) => around.includes(el));
+      // What lies over it is a part of the card, or a preview of about the same size. Else it hides the link, as a dialog does.
+      const isPreview = () => path.slice(0, path.indexOf(box)).some((el) => size(el) > 0 && size(el) < size(link) * 4 && (el.matches(pictures) || inside(el, pictures).some(isPicture)));
+      if (!(box && isSmall(box)) && !isPreview()) break;
+      return isFree(link) ? { link, box: box && isSmall(box) ? box : link } : null;
+    }
+    for (const box of path) {
+      if (box.matches('html, body, main') || !isSmall(box)) return null;
+      const shown = inside(box, pictures).filter(isPicture);
+      if (!shown.length) continue;
+      const links = inside(box, 'a[href]').filter(canUse);
+      const leads = [links.filter((link) => shown.some((el) => above(el).includes(link))), links.filter((link) => link.closest('h1, h2, h3, h4, h5, h6') || link.querySelector('h1, h2, h3, h4, h5, h6')), links].find((some) => some.length);
+      if (!leads) continue;
+      if (new Set(leads.map(goal)).size > 1) return null; // More than one card
+      return isFree(leads[0]) ? { link: leads[0], box } : null;
+    }
+    return null;
+  };
+  const isVideo = ({ link, box }, path) => path[0].matches('video') || inside(box, 'video').length > 0
+    || /\/(watch|videos?|shorts|reels?|clips?)(\/|$)/.test(new URL(goal(link)).pathname)
+    || inside(box, '*').some((el) => !el.childElementCount && /^\s*\d{1,2}(:\d\d){1,2}\s*$/.test(el.textContent));
+
+  // Ctrl+click and middle click. The page doesn't get to see these.
+  const openTab = (event, path) => {
+    const isMiddle = event.button === 1;
+    if (!/click$/.test(event.type) || !(isMiddle || (event.button === 0 && event.ctrlKey)) || event.metaKey || event.altKey) return false;
+    let link = path.find((n) => n.matches('a[href], area[href]'));
+    if (link && !goal(link)) return false;
+    if (link && !(link.matches('area') || isClear(link))) link = null;
+    if (link) { const inner = path.slice(0, path.indexOf(link)); if (inner.some((el) => el.matches(controls))) return false; }
+    link ??= event.detail && findCard(event, path)?.link; // Without a place if it was a key
+    if (!link) return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    post('press', { url: '', isForm: false, tab: goal(link), inFront: event.shiftKey });
+    return true;
+  };
+  // Else the middle button would start to scroll by itself on a card.
+  addEventListener('mousedown', (event) => {
+    if (!event.isTrusted || event.button !== 1) return;
     const path = event.composedPath().filter((n) => n instanceof Element);
+    try { if (!path.some((n) => n.matches('a[href], area[href]')) && findCard(event, path)) event.preventDefault(); } catch {}
+  }, true);
+
+  const look = (event) => {
+    if (!event.isTrusted || event.type === 'auxclick' && event.button === 2) return; // A script, not the person. A right-click has told already
+    const path = event.composedPath().filter((n) => n instanceof Element);
+    if (openTab(event, path)) return;
     const link = path.find((n) => n.matches('a[href], area[href]'));
     const button = path.find((n) => n.matches('button, input')), form = !link && button?.type !== 'button' && button?.form;
     let url = '';
@@ -53,7 +125,9 @@
     } else if (form && isClear(button)) {
       url = new URL(button.getAttribute('formaction') ?? form.getAttribute('action') ?? '', document.baseURI).href;
     }
-    post('press', { url, isForm: !!form });
+    let card = null;
+    try { card = event.type === 'contextmenu' && !link && findCard(event, path); } catch {}
+    post('press', { url, isForm: !!form, ...(card && { card: goal(card.link), isVideo: isVideo(card, path) }) });
   };
   const safely = (event) => { try { look(event); } catch { post('press', { url: '', isForm: false }); } };
   for (const type of ['pointerdown', 'click', 'auxclick', 'contextmenu', 'keydown']) addEventListener(type, safely, true);

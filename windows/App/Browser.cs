@@ -81,6 +81,17 @@ sealed class Browser : Window {
 
   public void NewTab() => Select(AddTab());
 
+  /// For a link that someone wants in a new tab. Behind, the tab on screen stays.
+  public void OpenTab(Uri url, Tab from, bool inFront) {
+    if (!Address.IsWeb(url) || IsClosed) return;
+    if (AdBlocker.IsAd(url, from.Place)) { ShowNote($"Blocked a jump to {url.Host}"); return; }
+    var tab = AddTab();
+    (tab.Opener, tab.IsAsked) = (from.Place, true);
+    if (inFront) Select(tab);
+    tab.Load(url, isChosen: false); // An ad site that the link leads on to stays blocked
+    if (inFront) FocusPage();
+  }
+
   private Tab AddTab() {
     var tab = new Tab(this);
     tab.View.OnSelect = () => { if (tab != Active) Select(tab); };

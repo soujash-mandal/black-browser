@@ -138,7 +138,10 @@ static class NewTabs {
     "connect.stripe.com", "js.stripe.com", "api.razorpay.com", "checkout.razorpay.com", "pay.google.com", "payments.amazon.com", "secure.payu.in"];
 
   /// What someone last clicked on a page. No link if it wasn't a normal link or form.
-  public sealed record Press(Uri? Link, bool IsForm);
+  public sealed record Press(Uri? Link, bool IsForm) {
+    public Uri? Card { get; init; } // For a right-click on a card, next to its link or on what lies over it
+    public bool IsVideo { get; init; } // If that card is about a video
+  }
 
   /// If it is what someone clicked. Without a word from the page's script, the browser's own opinion counts.
   public static bool IsAsked(Uri url, Press? press, bool wasClicked) =>
