@@ -96,7 +96,6 @@ final class BrowserWindow: NSWindow {
   var clipboard = NSPasteboard.general
   static var dataStore = WKWebsiteDataStore.default()
   private lazy var panel = VideoPanel(self)
-  private(set) lazy var picker = FolderPicker(self)
   private let toast = Toast()
   let suggestions = SuggestionList()
   var typing = "" // What was really typed, without the part that was filled in
@@ -245,7 +244,6 @@ final class BrowserWindow: NSWindow {
 
   func select(_ tab: Tab) {
     panel.hide()
-    picker.hide()
     active = tab
     suggestions.hide()
     row.address.abortEditing()
@@ -473,31 +471,30 @@ final class BrowserWindow: NSWindow {
     Task { await Collections.shared.complete(link, from: page) }
   }
 
-  /// Saves at once, and asks for its folders. For a page that is saved already, it only shows them.
+  /// Saves at once. For a page that is saved already, it opens a menu.
   @objc func savePage(_ sender: Any?) {
     guard let url = webPage else { return }
-    row.layoutSubtreeIfNeeded()
-    let store = Collections.shared, button: NSView = row.save.isHidden ? row.menuButton : row.save
-    if closesPicker(button) { return }
-    if let item = store.item(for: url) { return picker.open(for: item, isNew: false, under: button) }
+    let store = Collections.shared, site = VideoLibrary.site(of: url)
+    if let item = store.item(for: url) { return savedMenu(for: item).open(under: row.save.isHidden ? row.menuButton : row.save) }
     let link = store.save(url, title: VideoInfo.clean(active.page.title ?? ""), hasVideo: active.video != nil || Collections.youTubeID(url) != nil)
-    if let item = store.link(link.id) { picker.open(for: item, isNew: true, under: button) }
+    showNote("Saved to \(site)")
     let page = active.page
     Task { await store.complete(link, from: page) }
   }
 
-  /// For a card.
-  func openPicker(for item: CollectionItem, under view: NSView) { if !closesPicker(view) { picker.open(for: item, isNew: false, under: view, isCard: true) } }
-
-  /// If the click was only to close it.
-  private func closesPicker(_ button: NSView) -> Bool {
-    suggestions.hide()
-    panel.hide()
-    let wasOpen = picker.isOpen
-    picker.hide()
-    if picker.button === button, wasOpen || ProcessInfo.processInfo.systemUptime - picker.closedAt < 0.3 { return true }
-    if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) }
-    return false
+  func savedMenu(for item: CollectionItem) -> NSMenu {
+    let menu = NSMenu(), move = NSMenuItem(title: "Move Site to Folder", action: nil, keyEquivalent: "")
+    move.submenu = CollectionsView.folderMenu(for: item.site) { [weak self] in
+      self?.openCollection(item.site)
+      (self?.active.own?.view as? CollectionsView)?.addFolder(for: item.site)
+    }
+    menu.items = [
+      ActionItem("Show in Collections") { [weak self] in self?.openCollection(item.site) },
+      move,
+      .separator(),
+      ActionItem(item.video == nil ? "Remove Link" : "Delete") { [weak self] in self?.showNote(item.video == nil ? "Link removed" : "Deleted", undo: Collections.shared.delete([item])) },
+    ]
+    return menu
   }
 
   @objc func openSiteCollection(_ sender: Any?) {
@@ -512,7 +509,6 @@ final class BrowserWindow: NSWindow {
   @objc private func collectionsChanged() {
     for tab in tabs { tab.download.forgetLostFile(); findPicture(for: tab) }
     showVideoTools()
-    picker.refresh()
   }
 
   // MARK: Addresses
@@ -693,7 +689,6 @@ final class BrowserWindow: NSWindow {
     suggestions.hide()
     let wasOpen = panel.isOpen
     panel.hide()
-    picker.hide()
     if panel.button === button, wasOpen || ProcessInfo.processInfo.systemUptime - panel.closedAt < 0.3 { return true }
     if NSApp.mainWindow !== window { window.makeKeyAndOrderFront(nil) }
     return false
@@ -948,7 +943,7 @@ final class BrowserWindow: NSWindow {
   func windowDidMove(_ notification: Notification) { suggestions.hide() }
   func windowDidResignKey(_ notification: Notification) { suggestions.pause() }
   func windowDidBecomeKey(_ notification: Notification) { resumeSuggestions() }
-  func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide(); picker.hide() }
+  func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide() }
 
   func windowDidResize(_ notification: Notification) {
     strip?.drop() // macOS no longer tells a tab or bookmark when the mouse is let go
@@ -956,7 +951,6 @@ final class BrowserWindow: NSWindow {
     home.drop()
     suggestions.hide()
     panel.hide()
-    picker.hide()
     fitBars()
   }
 
