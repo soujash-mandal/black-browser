@@ -135,6 +135,7 @@ final class BrowserWindow: NSWindow {
     suggestions.onPick = { [weak self] in self?.open($0.url) }
     window.makeKeyAndOrderFront(nil)
     NotificationCenter.default.addObserver(self, selector: #selector(collectionsChanged), name: Collections.changed, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(showVideoTools), name: Collections.progress, object: nil)
     newTab(nil)
   }
 
@@ -378,6 +379,9 @@ final class BrowserWindow: NSWindow {
     return url
   }
 
+  /// The page's video, if it is on this Mac already.
+  private var downloaded: CollectionItem? { webPage.flatMap { Collections.shared.downloaded($0, title: VideoInfo.clean(active.page.title ?? "")) } }
+
   /// Saves at once. For a page that is saved already, it opens a menu.
   @objc func savePage(_ sender: Any?) {
     guard let url = webPage else { return }
@@ -411,7 +415,10 @@ final class BrowserWindow: NSWindow {
     (active.own?.view as? CollectionsView)?.choose(site)
   }
 
-  @objc private func collectionsChanged() { showVideoTools() }
+  @objc private func collectionsChanged() {
+    for tab in tabs { tab.download.forgetLostFile() }
+    showVideoTools()
+  }
 
   // MARK: Addresses
 
@@ -516,24 +523,39 @@ final class BrowserWindow: NSWindow {
   // MARK: Video tools
 
   /// The buttons for what the page has. The one for downloads is also there while one runs or has a result that wasn't seen.
-  func showVideoTools() {
+  @objc func showVideoTools() {
     guard let active else { return }
-    let download = active.download
+    let item = downloaded, download = pageDownload
     switch download.state {
     case .saving(_, let progress): row.download.mark = .progress(progress)
     case .finishing: row.download.mark = .progress(1)
     case .saved where !download.isSeen: row.download.mark = .done
     case .failed where !download.isSeen: row.download.mark = .failed
-    default: row.download.mark = .none
+    default: row.download.mark = item == nil ? .none : .done
     }
-    var tip = "Download (⌥D)"
+    var tip = item?.video?.downloadedText ?? "Download (⌥D)"
     if case .saving(let choice, let progress) = download.state { tip = "\(choice.name): \(VideoPanel.text(progress, download.timeLeft))" }
     if row.download.toolTip != tip { row.download.toolTip = tip }
     let page = webPage, site = page.map(VideoLibrary.site)
     let hasVideo = active.video != nil && active.own == nil && active.error.isEmpty
     row.show(video: hasVideo || panel.shownTab != nil, download: hasVideo || row.download.mark != .none || isShowing(download),
              save: page != nil, isSaved: page.flatMap(Collections.shared.item) != nil, collection: site.flatMap { Collections.shared.has($0) ? $0 : nil })
+    if panel.shownDownload === active.download, download.isAboutThisPage { panel.item = item ?? page.flatMap(Collections.shared.item) }
     panel.refresh()
+  }
+
+  /// The tab's own, or the one that replaces or saves this page's video for its card.
+  private var pageDownload: VideoDownload {
+    let card = webPage.flatMap(Collections.shared.item)?.link.flatMap { Collections.shared.downloads[$0.id] }
+    return !active.download.isRunning && card?.isRunning == true ? card! : active.download
+  }
+
+  /// Shows the qualities in place of what the panel has now.
+  func replaceQuality(of item: CollectionItem) {
+    guard let button = panel.button, let link = item.link ?? webPage.map({ Collections.shared.save($0, title: item.title, hasVideo: true) }) else { return }
+    panel.hide()
+    panel.open(Collections.shared.download(link, in: self), for: Collections.shared.link(link.id), under: button, withKeys: false)
+    showVideoTools()
   }
 
   func isShowing(_ download: VideoDownload) -> Bool { panel.shownDownload === download }
@@ -546,11 +568,11 @@ final class BrowserWindow: NSWindow {
 
   private func openDownload(withKeys: Bool = false) {
     if closesPanel(row.download) { return }
-    let download = active.download
-    if case .idle = download.state { download.look() }
+    let item = downloaded, download = pageDownload
+    if case .idle = download.state, item == nil { download.look() }
     download.isSeen = true
     row.layoutSubtreeIfNeeded()
-    panel.open(download, for: download.isAboutThisPage ? webPage.flatMap(Collections.shared.item) : nil, under: row.download, withKeys: withKeys)
+    panel.open(download, for: download.isAboutThisPage ? item ?? webPage.flatMap(Collections.shared.item) : nil, under: row.download, withKeys: withKeys)
     showVideoTools()
   }
 
@@ -582,7 +604,7 @@ final class BrowserWindow: NSWindow {
     case "download":
       guard tab.page.fullscreenState == .notInFullscreen, !panel.isOpen else { return } // The bar is not on screen then
       switch tab.download.state {
-      case .failed: tab.download.look()
+      case .failed where downloaded == nil: tab.download.look()
       default: break
       }
       openDownload(withKeys: true)

@@ -54,9 +54,13 @@ struct CollectionItem: Equatable, Sendable {
   private let folder: URL?
   private var kept = Kept()
   private(set) var items: [CollectionItem] = [] {
-    didSet { byKey = Dictionary(items.compactMap { item in item.link.map { (Collections.key($0.address), item) } }) { first, _ in first } }
+    didSet {
+      byKey = Dictionary(items.compactMap { item in item.link.map { (Collections.key($0.address), item) } }) { first, _ in first }
+      loose = Dictionary(items.compactMap { item in item.link == nil ? item.video.map { ("\($0.site)/\($0.title)", item) } : nil }) { first, _ in first }
+    }
   }
   private var byKey: [String: CollectionItem] = [:]
+  private var loose: [String: CollectionItem] = [:] // Files without a link, by their site and title
   private(set) var downloads: [String: VideoDownload] = [:] // Those that were started from a card, by its link
 
   init(in folder: URL?) {
@@ -195,6 +199,17 @@ struct CollectionItem: Equatable, Sendable {
 
   func item(for url: URL) -> CollectionItem? { byKey[Collections.key(url)] }
 
+  /// A file that was saved before there were links, if its site and title are those of the page.
+  private func looseItem(for url: URL, _ title: String) -> CollectionItem? {
+    title.isEmpty ? nil : loose["\(VideoLibrary.site(of: url))/\(VideoChoice().fileName(title, "").dropLast())"]
+  }
+
+  /// The card of a page whose video is on this Mac. Only its sound doesn't count.
+  func downloaded(_ url: URL, title: String) -> CollectionItem? {
+    let item = item(for: url)
+    return [item, item?.video == nil ? looseItem(for: url, title) : nil].lazy.compactMap { $0 }.first { $0.video?.isSound == false }
+  }
+
   /// Saves a page once. What is known already stays, unless there is something newer.
   @discardableResult func save(_ url: URL, title: String, hasVideo: Bool, seconds: Double? = nil, file: String? = nil) -> SavedLink {
     let known = item(for: url)
@@ -206,8 +221,7 @@ struct CollectionItem: Equatable, Sendable {
     link.seconds = seconds ?? link.seconds
     if let file { link.file = file }
     else if known?.video == nil { // Its video may have been saved before there were links
-      let name = VideoChoice().fileName(shown, "")
-      link.file = items.first { $0.link == nil && $0.site == link.site && $0.title + "." == name }?.video?.file.lastPathComponent ?? link.file
+      link.file = looseItem(for: url, shown)?.video?.file.lastPathComponent ?? link.file
     }
     change { kept in
       if let index = kept.links.firstIndex(where: { $0.id == link.id }) { kept.links[index] = link } else { kept.links.append(link) }

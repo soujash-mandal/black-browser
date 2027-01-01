@@ -17,6 +17,7 @@ struct SavedVideo: Equatable, Sendable {
   }
   var title: String { parts.title }
   var quality: String { parts.quality }
+  var downloadedText: String { quality.isEmpty ? "Downloaded" : "Downloaded · " + quality }
   var isSound: Bool { VideoLibrary.sounds.contains(file.pathExtension.lowercased()) }
 }
 

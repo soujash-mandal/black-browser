@@ -213,13 +213,14 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   // MARK: One card
 
   /// Plays what is saved, and else opens the page.
-  func open(_ item: CollectionItem, inNewTab: Bool = false) {
-    if let video = item.video, !inNewTab || item.link == nil { play(video) } else { openPage(item, inNewTab: inNewTab) }
+  func open(_ item: CollectionItem, asPage: Bool = false) {
+    if let video = item.video, !asPage || item.link == nil { play(video) } else { openPage(item) }
   }
 
-  private func openPage(_ item: CollectionItem, inNewTab: Bool = false) {
+  /// In a new tab, so the cards stay.
+  private func openPage(_ item: CollectionItem) {
     guard let url = item.link?.address else { return }
-    if inNewTab { browser?.newTab(nil) }
+    browser?.newTab(nil)
     browser?.open(url)
   }
 
@@ -371,7 +372,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     let item = item(at: grid.selectionIndexPaths.first)
     switch event.keyCode {
     case 53: break
-    case 36, 76, 49: if let item { open(item, inNewTab: event.modifierFlags.contains(.command)) }
+    case 36, 76, 49: if let item { open(item, asPage: event.modifierFlags.contains(.command)) }
     case 51, 117: if let item { delete(item) }
     case 123...126 where item == nil:
       if let first = sections.firstIndex(where: { !$0.items.isEmpty }) { grid.selectItems(at: [IndexPath(item: 0, section: first)], scrollPosition: .nearestHorizontalEdge) }
@@ -822,7 +823,7 @@ final class Card: BarView {
   override func mouseExited(with event: NSEvent) { hovered = false }
   override func mouseDown(with event: NSEvent) {} // Opens when the mouse is let go
   override func mouseUp(with event: NSEvent) {
-    if let item, bounds.contains(convert(event.locationInWindow, from: nil)) { owner?.open(item, inNewTab: event.modifierFlags.contains(.command)) }
+    if let item, bounds.contains(convert(event.locationInWindow, from: nil)) { owner?.open(item, asPage: event.modifierFlags.contains(.command)) }
   }
   override func accessibilityPerformPress() -> Bool {
     guard let item else { return false }

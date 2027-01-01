@@ -167,6 +167,9 @@ import WebKit
     if hasMoved, !isRunning, isSeen, browser?.isShowing(self) != true || !hasEnded { reset() }
   }
 
+  /// When the saved file was deleted, the page's video can be downloaded again.
+  func forgetLostFile() { if case .saved(let file, _) = state, !FileManager.default.fileExists(atPath: file.path) { reset() } }
+
   private var hasEnded: Bool {
     switch state {
     case .saved, .failed: true

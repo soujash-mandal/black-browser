@@ -6,7 +6,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
   private unowned let browser: Browser
   private(set) weak var shownTab: Tab? // While it has the tools
   private(set) var shownDownload: VideoDownload? // While it has a download
-  private(set) var item: CollectionItem? // What that is for, if it is saved
+  var item: CollectionItem? // What that is for, if it is saved
   private(set) weak var button: NSView? // The one it is under
   private(set) var closedAt = 0.0 // When a click outside closed it
   private var top: CGFloat = 0
@@ -118,7 +118,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
   }
 
   private func showDownload(_ download: VideoDownload) {
-    let kind: String
+    var kind: String
     switch download.state {
     case .idle: kind = "idle"
     case .looking: kind = "looking"
@@ -128,6 +128,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     case .saved(let file, _): kind = "saved \(file.path)"
     case .failed(let text, _): kind = "failed \(text)"
     }
+    if isDownloaded(download) { kind = "downloaded \(item?.video?.file.path ?? "")" }
     if kind != shown {
       let hadFocus = usesKeys || parts.contains { ($0 as? PanelLine)?.hasFocus == true || $0 === firstResponder }
       shown = kind
@@ -146,19 +147,35 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
 
   static func text(_ progress: Double, _ timeLeft: String) -> String { "\(Int(progress * 100))%" + (timeLeft.isEmpty ? "" : " · " + timeLeft) }
 
+  /// The page's video is on this Mac, so there is nothing to download again. Another quality is for its card.
+  private func isDownloaded(_ download: VideoDownload) -> Bool {
+    download.link == nil && !download.isRunning && download.isAboutThisPage && item?.video?.isSound == false
+  }
+
+  private func downloadedRows(_ text: String, _ file: URL, _ size: Int) -> [NSView] {
+    let line = PanelLine(text, symbol: "checkmark.circle.fill", color: .systemGreen, detail: sizeText(size))
+    line.toolTip = file.lastPathComponent
+    return [line, PanelRow("Play", symbol: "play.fill") { [weak browser] in browser?.playSaved(file) },
+            PanelRow("Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }]
+  }
+
   private func rows(for download: VideoDownload) -> [NSView] {
+    if isDownloaded(download), let video = item?.video {
+      return downloadedRows(video.downloadedText, video.file, video.size)
+        + [PanelRow("Replace Quality…", symbol: "arrow.triangle.2.circlepath") { [weak self] in if let self, let item { browser.replaceQuality(of: item) } }]
+    }
     switch download.state {
     case .idle:
       return [PanelRow("Download", symbol: "arrow.down.to.line", keys: "⌥D") { [weak download] in download?.look() }]
     case .looking:
       return [PanelLine("Looking for qualities…", spins: true)]
     case .choices:
-      return [PanelLine(download.link != nil && item?.video != nil ? "Replace with" : "Download", symbol: "arrow.down.to.line")] + (download.info?.choices ?? []).map { choice in
+      return [PanelLine("Choose a quality", isHeading: true, buttons: [PanelButton("arrow.clockwise", "Check Again", size: 12) { [weak download] in download?.look() }])] + (download.info?.choices ?? []).map { choice in
         let size = choice.size.map(sizeText) ?? ""
         let isSaved = item?.video.map { $0.isSound ? choice.isSound : !choice.isSound && $0.quality == "\(choice.quality)p" } == true
         let row = PanelRow(choice.name, symbol: isSaved ? "checkmark" : nil, tag: isSaved ? "Saved" : choice.isBest ? "Best for Mac" : "", isBest: choice.isBest, detail: size) { [weak self, weak download] in
-          if download?.link != nil { self?.hide() } // The card shows the rest
-          if !isSaved || download?.link == nil { download?.save(choice) }
+          if isSaved || !(self?.button is DownloadButton) { self?.hide() } // The card shows the rest
+          if !isSaved { download?.save(choice) }
         }
         row.toolTip = size.isEmpty || choice.isExact ? nil : "About \(size)"
         return row
@@ -175,12 +192,9 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
       progressLine = ends ? nil : line
       return [line, bar]
     case .saved(let file, let size):
-      let line = PanelLine("Saved", symbol: "checkmark.circle.fill", color: .systemGreen, detail: sizeText(size), buttons: [
-        PanelButton("folder", "Show in Finder", size: 13) { NSWorkspace.shared.activateFileViewerSelecting([file]) },
-      ])
-      line.toolTip = file.lastPathComponent
-      let play = PanelRow("Play", symbol: "play.fill") { [weak browser] in browser?.playSaved(file) }
-      return [line, play, PanelRow("Download another quality", symbol: "arrow.down.to.line") { [weak download] in download?.chooseAgain() }]
+      let video = VideoLibrary.video(at: file)
+      return downloadedRows(video?.downloadedText ?? "Downloaded", file, size)
+        + (video?.isSound == true ? [PanelRow("Download the video", symbol: "arrow.down.to.line") { [weak download] in download?.chooseAgain() }] : [])
     case .failed(let text, let needsInstall):
       let line = PanelLine(text, symbol: "exclamationmark.triangle.fill", color: .systemOrange, wraps: true)
       let again = PanelRow("Try Again", symbol: "arrow.clockwise") { [weak download] in download?.look() }
@@ -249,8 +263,9 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     case 29: browser.changeSpeed(by: 0)
     case 35: if float.isEnabled { float.performClick(nil) } // P
     default: // D
+      let isDone = shownDownload.map(isDownloaded) == true
       switch shownDownload?.state {
-      case .idle, .failed:
+      case .idle where !isDone, .failed where !isDone:
         usesKeys = true
         shownDownload?.look()
       default: focusDownload()
@@ -433,7 +448,7 @@ final class PanelLine: BarView {
   private let buttons: [PanelButton]
   private let wraps: Bool
 
-  init(_ text: String, symbol name: String? = nil, color: NSColor = .labelColor, detail: String = "", spins: Bool = false, wraps: Bool = false, buttons: [PanelButton] = []) {
+  init(_ text: String, symbol name: String? = nil, color: NSColor = .labelColor, detail: String = "", spins: Bool = false, wraps: Bool = false, isHeading: Bool = false, buttons: [PanelButton] = []) {
     self.name = wraps ? NSTextField(wrappingLabelWithString: text) : NSTextField(labelWithString: text)
     self.buttons = buttons
     self.wraps = wraps
@@ -442,7 +457,7 @@ final class PanelLine: BarView {
     icon.image = name.flatMap { symbol($0) }
     icon.contentTintColor = color
     self.name.font = .systemFont(ofSize: 13)
-    self.name.textColor = .labelColor
+    self.name.textColor = isHeading ? .secondaryLabelColor : .labelColor
     self.name.isSelectable = false
     self.detail.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     self.detail.alignment = .right

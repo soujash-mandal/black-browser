@@ -78,7 +78,8 @@ Two buttons show at the right of the address while the page has a video. The one
 - **Float on Top:** a small window that stays above other tabs and apps.
 - **Download:** shows the qualities that the video has, with their sizes. Click one to save it as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime.
 
-You can close the panel while a video is being saved. The panel shows how long it still takes, and the arrow button how far it is, then a green tick, or an orange dot if it didn't work. Open the panel again to play the video, to see the file in Finder or to stop the download.
+You can close the panel while a video is being saved. The panel shows how long it still takes, and the arrow button how far it is, then a green tick, or an orange dot if it didn't work.
+The tick stays on pages whose video is on your Mac. The panel then plays the video, shows it in Finder or replaces its quality, and doesn't download it a second time.
 
 The shortcuts work in the panels, and after you click the page, but not while you type. They do nothing on a page without a video. Option+D doesn't work while the video fills the screen.
 
@@ -93,7 +94,7 @@ A collection has the links you saved from one site, with the videos you download
 - **Save a page:** click the bookmark at the right of the address, or press Cmd+D. The bookmark is filled when the page is saved. A video that you download is saved with its page.
 - **Go to a site's collection:** the button with the stack shows on every site that has one.
 - **Folders:** **New Folder** makes one. Drag a site onto it, or use **Move to Folder** in the site's menu. **Add Site** in a folder's menu adds a site before you save anything from it. Folders only sort the list: no file is moved.
-- **Cards:** click one to play its video, or to open the page if there is no video. Cmd+click opens the page in a new tab. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.
+- **Cards:** click one to play its video, or to open the page in a new tab if there is no video. **Open Page**, or Cmd+click, always opens the page. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.
 
 **Replace Quality** saves the new file first. Only then does the old one go to the Trash. Deleting also moves files to the Trash, and you can undo it for a few seconds.
 
