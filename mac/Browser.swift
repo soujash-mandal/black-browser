@@ -782,10 +782,11 @@ final class BrowserWindow: NSWindow {
   func webView(_ page: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { save(download, from: page) }
 
   private func save(_ download: WKDownload, from page: WKWebView) {
-    Download.start(download, in: self)
-    tabs.first { $0.page === page }?.chosen = nil // It was a file, so the page stays
+    let tab = tabs.first { $0.page === page }
+    Download.start(download, from: page.backForwardList.currentItem?.url ?? tab?.opener, in: self)
+    tab?.chosen = nil // It was a file, so the page stays
     // A tab that was opened only for the download has nothing to show.
-    if tabs.count > 1, page.backForwardList.currentItem == nil, let tab = tabs.first(where: { $0.page === page }) { close(tab) }
+    if tabs.count > 1, page.backForwardList.currentItem == nil, let tab { close(tab) }
   }
 
   func webView(_ page: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

@@ -2,7 +2,7 @@ import AVFoundation
 import AppKit
 import VideoToolbox
 
-/// One video or sound that was saved with the video tools.
+/// One video or sound that was downloaded.
 struct SavedVideo: Equatable, Sendable {
   let file: URL
   let site: String // The name of its folder
@@ -21,7 +21,8 @@ struct SavedVideo: Equatable, Sendable {
   var isSound: Bool { VideoLibrary.sounds.contains(file.pathExtension.lowercased()) }
 }
 
-/// The saved videos, in one folder for each site. The folders are all there is to it: files can be moved or removed in Finder too.
+/// Everything that was downloaded, in one folder for each site. Only videos and sounds are shown in the collections.
+/// The folders are all there is to it: files can be moved or removed in Finder too.
 @MainActor enum VideoLibrary {
   static var folder = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Simple Browser", isDirectory: true)
   static let changed = Notification.Name("VideosChanged")
@@ -44,6 +45,13 @@ struct SavedVideo: Equatable, Sendable {
     return place
   }
 
+  static func open() {
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    NSWorkspace.shared.open(folder)
+  }
+
+  static func isMedia(_ file: URL) -> Bool { videos.union(sounds).contains(file.pathExtension.lowercased()) }
+
   static func tellChanged() { NotificationCenter.default.post(name: changed, object: nil) }
 
   /// The latest first.
@@ -57,7 +65,7 @@ struct SavedVideo: Equatable, Sendable {
 
   static func video(at file: URL) -> SavedVideo? {
     let ending = file.pathExtension.lowercased()
-    guard videos.contains(ending) || sounds.contains(ending),
+    guard videos.contains(ending) || sounds.contains(ending), !Download.isArriving(file),
           let about = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .addedToDirectoryDateKey, .creationDateKey]), about.isRegularFile == true else { return nil }
     // Not when it was last changed: for a download, that can be the day the site got it.
     return SavedVideo(file: file, site: file.deletingLastPathComponent().lastPathComponent, size: about.fileSize ?? 0,
@@ -99,6 +107,7 @@ struct SavedVideo: Equatable, Sendable {
 
   /// A picture from the video, and how long it is.
   static func look(at video: SavedVideo) async -> Look {
+    let video = await VideoRepair.repair(video) ? self.video(at: video.file) ?? video : video
     let key = "\(video.file.path) \(video.size)"
     if let known = looks[key] { return known }
     prepareFormats

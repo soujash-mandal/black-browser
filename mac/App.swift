@@ -173,7 +173,7 @@ import AppKit
     browsers.first { $0.window === NSApp.mainWindow }?.showNote("Couldn't update. Quit the app and open it again.")
   }
 
-  @objc func showDownloads(_ sender: Any?) { NSWorkspace.shared.open(Download.folder) }
+  @objc func showDownloads(_ sender: Any?) { VideoLibrary.open() }
 
   private func makeMenu() -> NSMenu {
     let zoomInToo = item("Zoom In", #selector(Browser.zoomIn(_:)), "=") // The same key without Shift

@@ -39,7 +39,7 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Option+P | Float the video on top, or put it back |
 | Option+D | Show the qualities to download |
 
-The button with three dots at the top right has most of these in a menu, and opens your collections and the Downloads folder.
+The button with three dots at the top right has most of these in a menu, and opens your collections and the folder with your downloads.
 
 ## Settings
 
@@ -106,7 +106,8 @@ A collection has the links you saved from one site, with the videos you download
 
 **Replace Quality** saves the new file first. Only then does the old one go to the Trash. Deleting also moves files to the Trash, and you can undo it for a few seconds.
 
-Videos are saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. Other downloads go to Downloads. You can also remove the files in Finder: the link stays.
+Everything you download is saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. **Downloads** in the menu with three dots opens it. Videos and sounds also show in your collections, other files only in the folder. You can also remove the files in Finder: the link stays.
+Some sites send videos in a way that makes them look twice as long. The browser corrects that after the download, and for older videos when it first shows them. Nothing is lost: the picture and sound stay the same, and the old file goes to the Trash.
 The links and folders are kept on your Mac, in `~/Library/Application Support/Simple Browser/collections.json`, with small pictures in a folder beside it. When you save a page, the browser gets its picture once, without your cookies. If a video's page has none of its own, the card shows a frame of the video. **Clear History** keeps your collections.
 
 Each video goes on from where you stopped it. The blue line on its picture shows how far that is. **Clear History** forgets that place. Back or Esc returns to the cards.

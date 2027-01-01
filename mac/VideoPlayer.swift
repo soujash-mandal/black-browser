@@ -122,6 +122,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
   private var back, play, less, more, sound, speed, float, whole: PanelButton!
 
   private var watching: [NSKeyValueObservation] = []
+  private var repairing: Task<Void, Never>?
   private var clock: Any?
   private var floating: AVPictureInPictureController?
   private var goal: Double? // Where a jump goes, until the video is there
@@ -213,6 +214,19 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
   }
 
   func start() {
+    guard VideoRepair.isNeeded(for: video.file) else { return begin() }
+    message.stringValue = "Correcting the length of this video…"
+    message.isHidden = false
+    repairing = Task { [weak self] in
+      guard let video = self?.video else { return }
+      await VideoRepair.repair(video)
+      guard let self, !Task.isCancelled else { return }
+      message.isHidden = true
+      begin()
+    }
+  }
+
+  private func begin() {
     VideoLibrary.prepareFormats
     let asset = AVURLAsset(url: video.file), item = AVPlayerItem(asset: asset)
     if let place = VideoPlaces.seconds(of: video) { item.seek(to: CMTime(seconds: place, preferredTimescale: 600), completionHandler: nil) }
@@ -262,6 +276,7 @@ final class VideoScreen: BarView, AVPictureInPictureControllerDelegate {
   }
 
   func stop() {
+    repairing?.cancel()
     save()
     pictures?.stop()
     pictures = nil

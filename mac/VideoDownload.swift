@@ -53,7 +53,7 @@ import WebKit
 
   static func isWeb(_ url: URL?) -> Bool { ["http", "https"].contains(url?.scheme?.lowercased()) }
 
-  static func stopAll() { Job.stopAll() }
+  static func stopAll() { Job.stopAll(); VideoRepair.stop() }
 
   var isRunning: Bool {
     switch state {
@@ -266,6 +266,8 @@ import WebKit
     }
     guard turn == self.turn else { return .failure(.other) }
     guard let file else { return .failure(explain(problem, info.candidate, job)) }
+    await VideoRepair.check(job.folder.appendingPathComponent(file), seconds: info.seconds)
+    guard turn == self.turn else { return .failure(.other) }
     do {
       var url = Download.freeName(for: choice.fileName(info.title, (file as NSString).pathExtension), in: try VideoLibrary.folder(for: pages.first?.address))
       try FileManager.default.moveItem(at: job.folder.appendingPathComponent(file), to: url)
@@ -490,6 +492,7 @@ struct VideoInfo: Sendable {
   let candidate: VideoDownload.Candidate
   let title: String
   let isLive: Bool
+  let seconds: Double? // How long it is, if the site says so
   let choices: [VideoChoice]
   let date = Date()
 
@@ -499,7 +502,8 @@ struct VideoInfo: Sendable {
     self.candidate = candidate
     title = VideoInfo.clean(candidate.title ?? info["title"] as? String ?? "") // An address of a video has no title of its own
     isLive = info["is_live"] as? Bool == true
-    choices = VideoInfo.choices(info["formats"] as? [[String: Any]] ?? [info], seconds: (info["duration"] as? NSNumber)?.doubleValue)
+    seconds = (info["duration"] as? NSNumber)?.doubleValue
+    choices = VideoInfo.choices(info["formats"] as? [[String: Any]] ?? [info], seconds: seconds)
   }
 
   /// The title of a page without what YouTube adds to it.

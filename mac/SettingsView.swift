@@ -62,13 +62,6 @@ final class SettingsView: BarView, OwnView {
   }
 
   private func makeGroups(_ state: State) -> [SettingsGroup] {
-    func finder(_ name: String, _ folder: URL) -> TextButton {
-      TextButton("Show in Finder", "Show \(name) in Finder") {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) // The one for videos is made with the first video
-        NSWorkspace.shared.open(folder)
-      }
-    }
-    func short(_ folder: URL) -> String { (folder.path as NSString).abbreviatingWithTildeInPath }
     let sites = state.sites.map { site in
       SettingsRow(site, "Ads are shown here", TextButton("Block Ads", "Block ads on \(site)") { AdBlocker.block(site) })
     }
@@ -82,8 +75,8 @@ final class SettingsView: BarView, OwnView {
       SettingsGroup("Ads", sites.isEmpty ? [SettingsRow("Ads are blocked on every site.")] : sites,
                     note: "To show ads on a site, open it and turn off Block Ads on This Site in the menu." + (sites.isEmpty ? "" : " Pages that are open change when you reload them.")),
       SettingsGroup("Downloads", [
-        SettingsRow("Videos", short(VideoLibrary.folder) + ", in a folder for each site", finder("videos", VideoLibrary.folder)),
-        SettingsRow("Other files", short(Download.folder), finder("other files", Download.folder)),
+        SettingsRow("Downloads folder", (VideoLibrary.folder.path as NSString).abbreviatingWithTildeInPath + ", in a folder for each site",
+                    TextButton("Show in Finder", "Show downloads in Finder") { VideoLibrary.open() }),
       ]),
       SettingsGroup("Privacy", [
         SettingsRow("History", "Clearing it also forgets where you stopped each video. Your collections and videos stay, and so do cookies, so you stay signed in.",

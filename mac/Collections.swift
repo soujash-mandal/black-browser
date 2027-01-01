@@ -326,6 +326,12 @@ struct CollectionItem: Equatable, Sendable {
     VideoLibrary.tellChanged()
   }
 
+  /// For a video that was downloaded as a file from a saved page. One that the link has already stays.
+  func attach(_ file: URL, to page: URL) {
+    guard let video = VideoLibrary.video(at: file), !video.isSound, let item = item(for: page), let link = item.link, item.video == nil, link.site == video.site else { return }
+    save(link.address, title: link.title, hasVideo: true, file: file.lastPathComponent)
+  }
+
   // MARK: Pictures
 
   private static let session: URLSession = {
