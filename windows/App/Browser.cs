@@ -484,8 +484,10 @@ sealed class Browser : Window {
       var x = isLeft ? -12 * scale : target.Width - size.Width + 12 * scale;
       return [new(new(x, target.Height + (Look.Gap - 4) * scale), PopupPrimaryAxis.Horizontal), new(new(x, -size.Height + 12 * scale), PopupPrimaryAxis.Horizontal)];
     };
-    var hadPage = Active.Page?.IsKeyboardFocusWithin == true;
-    if (hadPage) { FocusManager.SetFocusedElement(this, this); Keyboard.Focus(this); } // Or the arrow keys would go to the page
+    // The page can have Windows's focus while WPF thinks otherwise, and then the arrow keys would go there.
+    var window = new WindowInteropHelper(this).Handle;
+    var hadPage = Active.Page?.IsKeyboardFocusWithin == true || Native.GetFocus() != window;
+    if (hadPage) { FocusManager.SetFocusedElement(this, this); Keyboard.Focus(this); Native.SetFocus(window); }
     menu.Closed += (_, _) => {
       menuClosed = Environment.TickCount64;
       if (hadPage) Dispatcher.BeginInvoke(() => { if (IsActive && !IsClosed && !IsEditing && Keyboard.FocusedElement is null or Browser) FocusPage(); });

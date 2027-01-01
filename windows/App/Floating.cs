@@ -19,6 +19,8 @@ static partial class Native {
   [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
   [LibraryImport("user32.dll")] public static partial int GetSystemMetricsForDpi(int index, uint dpi);
   [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetForegroundWindow(nint window);
+  [LibraryImport("user32.dll")] public static partial nint GetFocus();
+  [LibraryImport("user32.dll")] public static partial nint SetFocus(nint window);
   [LibraryImport("dwmapi.dll")] public static partial int DwmSetWindowAttribute(nint window, int attribute, in int value, int size);
 
   public struct Edges { public int Left, Top, Right, Bottom; }
