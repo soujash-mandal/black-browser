@@ -264,7 +264,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     let isBusy = item.link.flatMap { store.downloads[$0.id] }?.isRunning == true
     if let video = item.video { menu.addItem(ActionItem("Play") { [weak self] in self?.play(video) }) }
     if let link = item.link {
-      menu.addItem(ActionItem("Open Page") { [weak self] in self?.openPage(item) })
+      menu.addItem(ActionItem("Open in New Tab") { [weak self] in self?.openPage(item) })
       menu.addItem(ActionItem("Copy Link") { [weak self] in
         self?.browser?.clipboard.clearContents()
         self?.browser?.clipboard.setString(link.address.absoluteString, forType: .string)

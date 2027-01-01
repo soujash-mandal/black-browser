@@ -63,6 +63,10 @@ private final class PageView: WKWebView, Painted {
   required init?(coder: NSCoder) { fatalError() }
   func paint() { underPageBackgroundColor = Style.ground }
   override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
+  override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+    super.willOpenMenu(menu, with: event)
+    (navigationDelegate as? Browser)?.addTabItem(to: menu, of: self)
+  }
 }
 
 /// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab and Cmd+1 to Cmd+9 before the page, which could keep them.
@@ -157,14 +161,28 @@ final class BrowserWindow: NSWindow {
 
   // MARK: Tabs
 
-  @objc func newTab(_ sender: Any?) {
+  @objc func newTab(_ sender: Any?) { addTab(makeConfiguration()) }
+
+  /// For a link that someone wants in a new tab. Behind, the tab on screen stays.
+  func openTab(_ url: URL, from tab: Tab, inFront: Bool) {
+    guard VideoDownload.isWeb(url) else { return }
+    let page = tab.page.url
+    if AdBlocker.isAd(url, from: page) { return showNote("Blocked a jump to \(url.host ?? "")") }
+    let new = addTab(makeConfiguration(), inFront: inFront)
+    (new.opener, new.isAsked) = (page, true) // Without chosen, as an ad site that the link leads on to stays blocked
+    new.page.load(URLRequest(url: url))
+    if inFront { window.makeFirstResponder(new.page) }
+    update()
+  }
+
+  private func makeConfiguration() -> WKWebViewConfiguration {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = Browser.dataStore
     configuration.setURLSchemeHandler(OwnPageLoader.shared, forURLScheme: OwnPage.scheme)
-    addTab(configuration)
+    return configuration
   }
 
-  @discardableResult private func addTab(_ configuration: WKWebViewConfiguration) -> Tab {
+  @discardableResult private func addTab(_ configuration: WKWebViewConfiguration, inFront: Bool = true) -> Tab {
     Describer.add(to: configuration.userContentController)
     Media.prepare(configuration)
     NewTabs.add(to: configuration.userContentController)
@@ -191,7 +209,7 @@ final class BrowserWindow: NSWindow {
     tab.view.onClose = { [weak self, weak tab] in if let tab { self?.close(tab) } }
     tabs.append(tab)
     strip.tabs = tabs.map(\.view)
-    select(tab)
+    if inFront { select(tab) } else { update() }
     return tab
   }
 

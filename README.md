@@ -20,6 +20,8 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | --- | --- |
 | Cmd+N | New window |
 | Cmd+T | New tab |
+| Cmd+click or middle click | Open a link, or the video of a card, in a new tab behind this one |
+| Cmd+Shift+click | The same, and go to the new tab |
 | Cmd+W | Close tab |
 | Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
 | Cmd+1 to Cmd+8 | Go to that tab, Cmd+9 to the last one |
@@ -102,7 +104,7 @@ A collection has the links you saved from one site, with the videos you download
 - **Save a page:** click the bookmark at the right of the address, or press Cmd+D. The bookmark is filled when the page is saved. A video that you download is saved with its page.
 - **Go to a site's collection:** the button with the stack shows on every site that has one.
 - **Folders:** The button at the top of the list makes one. Drag a site onto it, or use **Move to Folder** in the site's menu. **Add Site** in a folder's menu adds a site before you save anything from it. Folders only sort the list: no file is moved.
-- **Cards:** click one to play its video, or to open the page in a new tab if there is no video. **Open Page**, or Cmd+click, always opens the page. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.
+- **Cards:** click one to play its video, or to open the page in a new tab if there is no video. **Open in New Tab**, or Cmd+click, always opens the page. The three dots have the rest: **Replace Quality**, **Show in Finder**, **Delete** and more. A video that isn't downloaded has a **Download** button.
 
 **Replace Quality** saves the new file first. Only then does the old one go to the Trash. Deleting also moves files to the Trash, and you can undo it for a few seconds.
 
