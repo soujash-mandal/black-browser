@@ -1,0 +1,56 @@
+# Builds the Windows app and lets it test itself on a real Windows.
+name: Windows
+on:
+  push:
+    branches: [claude/project-thread-1qz671]
+    paths: [windows/**, .github/workflows/windows.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Build the app
+        run: ./windows/build.ps1
+      - name: Build the one that tests itself
+        run: dotnet build windows/SimpleBrowser.csproj -p:Test=true -o test-app -v quiet
+      - name: Programs for videos
+        run: choco install ffmpeg yt-dlp -y --no-progress | Select-Object -Last 3
+      - name: Start the app as it is
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          "WebView2: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
+          New-Item -ItemType Directory -Force results | Out-Null
+          $env:SIMPLE_BROWSER_DATA = "$pwd\plain-data"
+          $app = Start-Process 'windows\build\Simple Browser.exe' -PassThru
+          Start-Sleep 12
+          $app.Refresh()
+          $title = $app.MainWindowTitle
+          "plain app: exited $($app.HasExited), window '$title', memory $([int]($app.WorkingSet64 / 1MB)) MB" | Tee-Object results/plain.txt
+          if (Test-Path plain-data/last-error.txt) { Get-Content plain-data/last-error.txt | Tee-Object -Append results/plain.txt }
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(8000)) { 'FAIL it does not quit' | Tee-Object -Append results/plain.txt; $app.Kill() }
+      - name: Let it test itself
+        timeout-minutes: 10
+        run: |
+          $env:SIMPLE_BROWSER_TEST = "$pwd\results"; $env:SIMPLE_BROWSER_DATA = "$pwd\data"; $env:SIMPLE_BROWSER_VIDEOS = "$pwd\videos"
+          ffmpeg -v error -f lavfi -i testsrc=size=640x360:rate=25:duration=12 -f lavfi -i sine=duration=12 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart results/video.mp4
+          $app = Start-Process 'test-app\Simple Browser.exe' -PassThru
+          if (-not $app.WaitForExit(480000)) { 'FAIL it does not finish' | Add-Content results/log.txt; $app.Kill($true) }
+          if (Test-Path data/last-error.txt) { Copy-Item data/last-error.txt results }
+      - name: Results
+        if: always()
+        run: |
+          Get-Content results/plain.txt, results/log.txt, results/last-error.txt -ErrorAction SilentlyContinue
+          $text = (Get-Content results/plain.txt, results/log.txt -ErrorAction SilentlyContinue) + (Get-Content results/last-error.txt -ErrorAction SilentlyContinue)
+          $all = ($text -join "`n").Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+          for ($i = 0; $i -lt $all.Length; $i += 3600) { "::notice title=results $([int]($i / 3600))::" + $all.Substring($i, [Math]::Min(3600, $all.Length - $i)) }
+          if ($text -match '^FAIL' -or -not ($text -match '^finished')) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results, path: results }
