@@ -124,6 +124,7 @@ final class SiteTile: BarView {
     [plate, light, icon, name, dots].forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
+    clipsToBounds = true // Or the mouse is over it anywhere in the window
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     showName()
   }
