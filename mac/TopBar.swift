@@ -617,15 +617,15 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    [video, download, save, collection, star].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, home, field, video, download, save, collection, star, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    [video, download, save, star].forEach { $0.contentTintColor = Style.dim }
+    [back, forward, reload, home, field, video, download, save, star, collection, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
   func showEngine() { address.placeholderAttributedString = Style.hint("Search with \(SearchEngine.chosen.title) or enter an address") }
 
   func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?, isMarked: Bool) {
-    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (self.collection, true), (star, save)].filter(\.1).map(\.0)
+    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (star, save)].filter(\.1).map(\.0)
     if new != wanted { wanted = new; needsLayout = true }
     let label = isSaved ? "Saved to Collection (⌘D)" : "Save to Collection (⌘D)"
     if self.save.toolTip != label {
@@ -664,11 +664,12 @@ final class AddressRow: BarView {
     menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: Style.gap)
     let height = address.intrinsicContentSize.height
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
-    let end = menuButton.frame.minX - Style.gap
+    collection.frame.origin = NSPoint(x: menuButton.frame.minX - Style.tight - Style.control, y: Style.gap)
+    let end = collection.frame.minX - Style.gap
     var right = end
     let count = max(0, Int((end - x - 160) / Style.control))
-    let shown = [collection, download, save, star, video].filter(wanted.contains).prefix(count)
-    for button in [collection, star, save, download, video] { // The one that is always there stays in its place
+    let shown = [download, save, star, video].filter(wanted.contains).prefix(count)
+    for button in [star, save, download, video] {
       button.isHidden = !shown.contains(button)
       if button.isHidden { continue }
       button.frame.origin = NSPoint(x: right - Style.control, y: Style.gap)
