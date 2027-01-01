@@ -456,24 +456,16 @@ final class BrowserWindow: NSWindow {
     }
   }
 
-  /// What the address field stands for, if it is an address.
-  private func typedURL(_ text: String) -> URL? { completion?.text == text ? completion?.url : Browser.url(from: text) }
-
-  @objc func openAddress(_ sender: Any?) {
-    let text = row.address.stringValue.trimmingCharacters(in: .whitespaces)
-    guard !text.isEmpty else { return }
-    if let url = typedURL(text) { return open(url) }
-    suggestions.hide()
-    window.makeFirstResponder(active.page)
-    row.address.abortEditing()
-    active.error = "“\(text)” is not a web address."
-    active.typed = text
-    update()
+  /// What the address field stands for: an address, or else a search. Nothing if it is empty.
+  private func typedURL(_ text: String) -> URL? {
+    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return completion?.text == text ? completion?.url : Browser.address(from: text) ?? Browser.search(for: text)
   }
 
+  @objc func openAddress(_ sender: Any?) { if let url = typedURL(row.address.stringValue) { open(url) } }
+
   func openAddressInNewTab() {
-    let text = row.address.stringValue.trimmingCharacters(in: .whitespaces)
-    guard let url = typedURL(text) else { return openAddress(nil) }
+    guard let url = typedURL(row.address.stringValue) else { return }
     if OwnPage(url) == nil { newTab(nil) } // Those find a tab themselves
     open(url)
   }
@@ -497,10 +489,26 @@ final class BrowserWindow: NSWindow {
     active.page.load(URLRequest(url: url))
   }
 
-  /// There is no search engine: the text has to be an address.
+  private static let searchEngine = "https://duckduckgo.com/?q=" // The text goes at the end
+
+  static func search(for text: String) -> URL? {
+    let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~") // All else is encoded, also + and &
+    guard !text.isEmpty, let query = text.addingPercentEncoding(withAllowedCharacters: plain) else { return nil }
+    return URL(string: searchEngine + query)
+  }
+
+  /// For the address field, where a plain word is a search. It is an address with a dot, a port or a slash after it.
+  static func address(from text: String) -> URL? {
+    let word = #"[\p{L}\p{M}\p{N}_-]+"#, name = #"(?![\d.]+(?:[:/?#]|$))"# + word // Not a number, such as 3.14 or 24/7
+    let host = #"\[[0-9a-f:.]+\]|\d{1,3}(?:\.\d{1,3}){3}|localhost|\#(name)(?:\.\#(word))+\.?|\#(name)(?=:\d|/)"#
+    let form = #"^(?:https?://|\#(OwnPage.scheme)://|(?!mailto:)(?:[^\s@/?#]+@)?(?:\#(host))(?::\d{1,5})?(?:[/?#]|$))"#
+    return text.range(of: form, options: [.regularExpression, .caseInsensitive]) == nil ? nil : url(from: text)
+  }
+
+  /// Nothing if the text is not an address. It never searches.
   static func url(from text: String) -> URL? {
     guard !text.contains(where: \.isWhitespace) else { return nil }
-    if text.contains("://") {
+    if text.range(of: "^[a-z][a-z0-9+.-]*://", options: [.regularExpression, .caseInsensitive]) != nil { // Not one further on, as in example.com/?to=https://example.org
       if let own = OwnPage(URL(string: text)) { return own.url }
       guard let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased()), url.host?.isEmpty == false else { return nil }
       return url

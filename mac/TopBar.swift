@@ -446,8 +446,8 @@ final class AddressRow: BarView {
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     super.init(Style.front)
     field.layer?.cornerRadius = Style.radius
-    address.placeholderAttributedString = Style.hint("Enter a web address")
-    address.setAccessibilityLabel("Address")
+    address.placeholderAttributedString = Style.hint("Search or enter a web address")
+    address.setAccessibilityLabel("Search or web address")
     address.font = .systemFont(ofSize: 13)
     address.textColor = Style.text
     address.isBordered = false

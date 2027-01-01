@@ -14,7 +14,7 @@ mac/build.sh
 open "mac/build/Simple Browser.app"
 ```
 
-It starts empty. Type a web address, such as `example.com`, and press Return. There is no search engine and no home page. A speaker on a tab shows that it is playing sound.
+It starts empty. Type a web address, such as `example.com`, or words to search for with [DuckDuckGo](https://duckduckgo.com), and press Return. There is no home page. A speaker on a tab shows that it is playing sound.
 
 | Shortcut | Action |
 | --- | --- |
@@ -24,7 +24,7 @@ It starts empty. Type a web address, such as `example.com`, and press Return. Th
 | Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
 | Cmd+1 to Cmd+8 | Go to that tab, Cmd+9 to the last one |
 | Cmd+L | Address bar |
-| Cmd+Return in the address bar | Open in a new tab |
+| Cmd+Return in the address bar | Open or search in a new tab |
 | Cmd+R | Reload |
 | Cmd+[ and Cmd+] | Back and forward |
 | Cmd+Y | History |
@@ -59,7 +59,7 @@ The app looks only at its own place on your Mac, not at GitHub.
 ## History and suggestions
 
 **Cmd+Y** shows the pages you have visited in a tab of its own, at `simple-browser://history`.
-The address bar suggests pages you have visited. Suggestions come only from your own history, and what you type is not sent anywhere until you open a page.
+The address bar suggests pages you have visited. Suggestions come only from your own history, and what you type is not sent anywhere until you press Return. Text that is not an address then goes to DuckDuckGo.
 The last 10,000 pages are kept in one file on your Mac, `~/Library/Application Support/Simple Browser/history.json`.
 The small icons of those sites (at most 1,000) are kept next to it, in `icons`, and go when a site's last page is removed.
 You can remove single pages on the history page, or everything with **Clear History**. Cookies stay, so you stay signed in to sites.
