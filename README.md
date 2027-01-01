@@ -48,7 +48,7 @@ The button with three dots at the top right has most of these in a menu, and ope
 
 ## Settings
 
-**Cmd+,** opens the settings in a tab of their own, at `simple-browser://settings`: the theme, the search engine, the sites where ads are shown, where downloads go, clearing the history, and the version.
+**Cmd+,** opens the settings in a tab of their own, at `simple-browser://settings`. It is a board of tiles that show how the browser is set now: the theme, the search engine, the sites where ads are shown, how much space your downloads use, how many pages are in your history, and the version. You can change or clear each of them there.
 
 ## Theme
 

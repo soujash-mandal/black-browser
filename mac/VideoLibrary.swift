@@ -63,6 +63,22 @@ struct SavedVideo: Equatable, Sendable {
     (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
   }
 
+  struct Space: Equatable, Sendable {
+    var files = 0, bytes = 0
+  }
+
+  /// How much is in the folder, with every kind of file.
+  nonisolated static func space(in folder: URL) -> Space {
+    let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
+    var space = Space()
+    for case let file as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles) ?? .init() {
+      guard let about = try? file.resourceValues(forKeys: keys), about.isRegularFile == true else { continue }
+      space.files += 1
+      space.bytes += about.fileSize ?? 0
+    }
+    return space
+  }
+
   static func video(at file: URL) -> SavedVideo? {
     let ending = file.pathExtension.lowercased()
     guard videos.contains(ending) || sounds.contains(ending), !Download.isArriving(file),
