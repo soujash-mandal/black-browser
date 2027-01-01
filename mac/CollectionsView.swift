@@ -31,8 +31,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private let grid = CardGrid()
   private let empty = NSTextField(wrappingLabelWithString: "")
   private let heading = NSTextField(labelWithString: "Collections")
-  private var newFolder: PanelButton!
-  private let hint = NSButton(title: "", target: nil, action: nil) // While there are no folders
+  private var newFolder: NewFolderButton! // Always at the bottom, below the list
   private(set) var rows: [Row] = []
   private(set) var sections: [Section] = []
   private(set) var chosen: String? // The id of a row
@@ -80,19 +79,11 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     empty.alignment = .center
     heading.font = .systemFont(ofSize: 13, weight: .semibold)
     heading.textColor = Style.dim
-    newFolder = PanelButton("folder.badge.plus", "New Folder", size: 14) { [weak self] in self?.addFolder() }
-    newFolder.contentTintColor = Style.dim
-    hint.isBordered = false
-    hint.cell?.wraps = true
-    hint.alignment = .left
-    hint.attributedTitle = NSAttributedString(string: "Make a folder to group your pages", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Style.dim])
-    hint.target = self
-    hint.action = #selector(hintClicked)
+    newFolder = NewFolderButton { [weak self] in self?.addFolder() }
     (sideParts + [line, scroll, empty]).forEach(addSubview)
-    newFolder.nextKeyView = hint
-    hint.nextKeyView = side
-    side.nextKeyView = grid
-    grid.nextKeyView = newFolder
+    side.nextKeyView = newFolder.button
+    newFolder.button.nextKeyView = grid
+    grid.nextKeyView = side
     chosen = store.last.flatMap { store.has($0) ? nil : $0 } // Not a site, as those start out of sight
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(show), name: Collections.changed, object: nil)
@@ -102,8 +93,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  private var sideParts: [NSView] { [heading, newFolder, hint, sideScroll] }
-  @objc private func hintClicked() { addFolder() }
+  private var sideParts: [NSView] { [heading, sideScroll, newFolder] }
 
   override var mouseDownCanMoveWindow: Bool { false }
   override func mouseDown(with event: NSEvent) {} // Nothing gets through to the page below
@@ -112,15 +102,10 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     super.layout()
     let width = min(CollectionsView.sideWidth, (bounds.width * 0.38).rounded())
     let wide = max(0, width - 2 * Style.gap), high = heading.intrinsicContentSize.height
-    newFolder.frame.origin = NSPoint(x: width - Style.gap - 2 - Style.control, y: Style.gap) // As the dots of a row
-    heading.frame = NSRect(x: 2 * Style.gap - 2, y: newFolder.frame.midY - high / 2, width: max(0, newFolder.frame.minX - 2 * Style.gap), height: high)
-    var top = newFolder.frame.maxY + Style.gap / 2
-    if !hint.isHidden {
-      let room = NSRect(x: 2 * Style.gap, y: top, width: max(0, wide - 2 * Style.gap), height: 60)
-      hint.frame = NSRect(origin: room.origin, size: NSSize(width: room.width, height: ceil(hint.cell?.cellSize(forBounds: room).height ?? 16)))
-      top = hint.frame.maxY + Style.gap
-    }
-    sideScroll.frame = NSRect(x: Style.gap, y: top, width: wide, height: max(0, bounds.height - top - Style.gap))
+    heading.frame = NSRect(x: 2 * Style.gap - 2, y: Style.gap + (Style.control - high) / 2, width: wide, height: high)
+    newFolder.frame = NSRect(x: Style.gap, y: bounds.height - Style.gap - side.rowHeight, width: wide, height: side.rowHeight)
+    let top = Style.gap + Style.control + Style.gap / 2
+    sideScroll.frame = NSRect(x: Style.gap, y: top, width: wide, height: max(0, newFolder.frame.minY - Style.gap - top))
     side.tableColumns[0].width = sideScroll.frame.width
     line.frame = NSRect(x: width, y: 0, width: 1, height: bounds.height)
     scroll.frame = NSRect(x: width + 1, y: 0, width: max(0, bounds.width - width - 1), height: bounds.height)
@@ -157,7 +142,6 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
       rows = new
       side.reloadData()
     }
-    hint.isHidden = player != nil || !store.folders.isEmpty
     selectRow()
     showCards()
   }
@@ -247,7 +231,6 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
     self.player = nil
     for card in cards { card.showPlace() }
     for view in [scroll] + sideParts { view.isHidden = false }
-    hint.isHidden = !store.folders.isEmpty
     if !isHidden { window?.makeFirstResponder(grid) } // Not from a tab at the back
     browser?.update()
   }
@@ -604,6 +587,27 @@ private final class SideHeading: BarView {
     arrow.frame = NSRect(x: Style.gap - 4, y: (bounds.height - 24) / 2, width: 24, height: 24)
     let size = name.intrinsicContentSize
     name.frame = NSRect(x: Style.gap + 16 + Style.gap / 2, y: (bounds.height - size.height) / 2, width: ceil(size.width) + 4, height: size.height)
+  }
+}
+
+/// A filled button as wide as the list.
+private final class NewFolderButton: BarView {
+  let button: PanelButton
+  init(_ onClick: @escaping () -> Void) {
+    button = PanelButton("folder", "New Folder", size: 13, onClick)
+    super.init(Style.raised) // The button itself only lights up
+    layer?.cornerRadius = Style.radius
+    button.imagePosition = .imageLeading
+    button.imageHugsTitle = true
+    button.attributedTitle = NSAttributedString(string: " New Folder", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: Style.text])
+    button.contentTintColor = Style.text
+    button.toolTip = nil // It would only say the same
+    addSubview(button)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func layout() {
+    super.layout()
+    button.frame = bounds
   }
 }
 
