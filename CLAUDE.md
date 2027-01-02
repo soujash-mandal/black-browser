@@ -32,6 +32,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 - The browser's own pages (history, collections, extensions, settings) open in their own tab at `simple-browser://`, never over a web page.
 - Address suggestions come only from the local history, never from the network.
 - The new tab page shows only shortcuts that the person added. Never add sites by itself.
+- Shortcut folders look like those in the App Library of an iPhone, and open on glass over the page, not as a page. The owner asked for both.
 - The video player has its own controls. Apple's were tried and rejected.
 - A folder in Collections only sorts pages. The files stay in `~/Movies/Simple Browser/<site>/`.
 - Downloads don't pass the person's cookies to yt-dlp. Ask before changing that.

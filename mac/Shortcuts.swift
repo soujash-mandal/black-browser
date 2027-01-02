@@ -6,7 +6,6 @@ class TileBoard: BarView {
   static let size = NSSize(width: 104, height: 88), step = NSSize(width: 104 + Style.gap, height: 88 + 2 * Style.gap)
   let plus = SiteTile(nil)
   fileprivate(set) var tiles: [SiteTile] = []
-  fileprivate var places: [NSRect] = [] // Of those that fit
   fileprivate var held: (tile: SiteTile, grip: NSPoint, start: NSPoint, isMoving: Bool)? // The one under the mouse
   /// Where the held one goes when it is let go: into a folder, or out of this one. Else it stays here.
   fileprivate enum Target: Equatable { case folder(SiteTile), out }
@@ -41,18 +40,18 @@ class TileBoard: BarView {
   }
 
   /// In rows with their middle there. Those that don't fit in the rows are hidden.
-  fileprivate func arrange(columns: Int, rows: Int, middle: CGFloat, top: CGFloat) {
-    let all = all, count = min(all.count, rows * columns), step = TileBoard.step
-    places = (0..<count).map { index in
+  fileprivate func arrange(_ group: [SiteTile], size: NSSize = TileBoard.size, columns: Int, rows: Int, middle: CGFloat, top: CGFloat) {
+    let count = min(group.count, rows * columns), step = NSSize(width: size.width + Style.gap, height: size.height + 2 * Style.gap)
+    for (index, tile) in group.enumerated() {
+      tile.isHidden = index >= count
+      guard !tile.isHidden else { tile.place = nil; continue }
       let row = index / columns, inRow = min(columns, count - row * columns)
       let left = middle - (CGFloat(inRow) * step.width - Style.gap) / 2
-      return NSRect(origin: NSPoint(x: (left + CGFloat(index % columns) * step.width).rounded(), y: top + CGFloat(row) * step.height), size: TileBoard.size)
+      let place = NSRect(origin: NSPoint(x: (left + CGFloat(index % columns) * step.width).rounded(), y: top + CGFloat(row) * step.height), size: size)
+      tile.place = place
+      if held?.isMoving != true || held?.tile !== tile { tile.frame = place }
     }
-    plus.isHidden = true
-    for (index, tile) in all.enumerated() {
-      tile.isHidden = index >= count
-      if !tile.isHidden, held?.isMoving != true || held?.tile !== tile { tile.frame = places[index] }
-    }
+    if !all.contains(plus) { plus.isHidden = true }
   }
 
   // MARK: Dragging
@@ -76,13 +75,12 @@ class TileBoard: BarView {
     }
     held.tile.setFrameOrigin(NSPoint(x: at.x - held.grip.x, y: at.y - held.grip.y))
     if isOut(at) { return target = .out }
-    func distance(_ index: Int) -> CGFloat { hypot(places[index].midX - held.tile.frame.midX, places[index].midY - held.tile.frame.midY) }
-    guard let to = tiles.indices.prefix(places.count).min(by: { distance($0) < distance($1) }), to != from else { return target = nil }
-    if tiles[to].bookmark?.isFolder == true, held.tile.bookmark?.isFolder == false { // It makes room only once the held one is past it
-      let past = (held.tile.frame.midX - places[to].midX) * (to > from ? 1 : -1)
-      target = distance(to) < 32 ? .folder(tiles[to]) : nil
-      guard target == nil, past > 0 else { return }
-    } else { target = nil }
+    let isFolder = held.tile.bookmark?.isFolder == true
+    if !isFolder, let folder = tiles.first(where: { $0.bookmark?.isFolder == true && $0.place?.contains(at) == true }) { return target = .folder(folder) }
+    target = nil
+    func distance(_ index: Int) -> CGFloat { tiles[index].place.map { hypot($0.midX - held.tile.frame.midX, $0.midY - held.tile.frame.midY) } ?? .infinity }
+    let alike = tiles.indices.filter { tiles[$0].place != nil && tiles[$0].bookmark?.isFolder == isFolder } // The folders stay together
+    guard let to = alike.min(by: { distance($0) < distance($1) }), to != from else { return }
     tiles.insert(tiles.remove(at: from), at: to)
     needsLayout = true
   }
@@ -167,19 +165,26 @@ final class HomeView: TileBoard {
   }
   @discardableResult override func drop() -> Bool { popup?.drop(); return super.drop() }
 
-  /// All of it is in the middle. In a small window, only the tiles that fit are there.
+  /// All of it is in the middle. The folders are large, below the sites. Without room for that they are as small as a site, and in a small window only the tiles that fit are there.
   override func layout() {
     super.layout()
-    let high = TileBoard.step.height
-    let columns = min(6, max(1, Int((bounds.width - Style.gap) / TileBoard.step.width)))
-    let room = Int((bounds.height - LogoView.size.height - HomeView.above) / high)
-    let rows = max(0, min(room, (all.count + columns - 1) / columns))
-    let below = rows == 0 ? 0 : HomeView.above + CGFloat(rows) * high - 2 * Style.gap
+    let folders = tiles.filter { $0.bookmark?.isFolder == true }, sites = all.filter { !folders.contains($0) }
+    func columns(_ size: NSSize) -> Int { min(6, max(1, Int((bounds.width - Style.gap) / (size.width + Style.gap)))) }
+    func rows(_ count: Int, _ columns: Int) -> Int { (count + columns - 1) / columns }
+    let high = TileBoard.step.height, card = SiteTile.card, wide = columns(TileBoard.size), cards = columns(card)
+    let tall = CGFloat(rows(folders.count, cards)) * (card.height + 2 * Style.gap) + (sites.isEmpty || folders.isEmpty ? 0 : Style.gap)
+    let free = bounds.height - LogoView.size.height - HomeView.above
+    let isLarge = !folders.isEmpty && CGFloat(rows(sites.count, wide)) * high + tall <= free
+    for folder in folders { folder.isLarge = isLarge }
+    let small = isLarge ? sites : all, shown = max(0, min(Int(free / high), rows(small.count, wide)))
+    let body = CGFloat(shown) * high + (isLarge ? tall : 0), below = body == 0 ? 0 : HomeView.above + body - 2 * Style.gap
     let top = ((bounds.height - LogoView.size.height - below) / 2).rounded()
     logo.frame = NSRect(origin: NSPoint(x: ((bounds.width - LogoView.size.width) / 2).rounded(), y: top), size: LogoView.size)
     back.frame = bounds
     logo.cover(bounds.size)
-    arrange(columns: columns, rows: rows, middle: bounds.width / 2, top: logo.frame.maxY + HomeView.above)
+    let start = logo.frame.maxY + HomeView.above
+    arrange(small, columns: wide, rows: shown, middle: bounds.width / 2, top: start)
+    if isLarge { arrange(folders, size: card, columns: cards, rows: .max / cards, middle: bounds.width / 2, top: start + CGFloat(shown) * high + (sites.isEmpty ? 0 : Style.gap)) }
   }
 }
 
@@ -226,7 +231,7 @@ final class FolderView: TileBoard {
     shade.frame = bounds
     plate.frame = NSRect(x: ((bounds.width - size.width) / 2).rounded(), y: max(0, ((bounds.height - size.height) / 2).rounded()), width: size.width, height: size.height)
     title.frame = NSRect(x: plate.frame.minX + edge, y: plate.frame.minY + 16, width: size.width - 2 * edge, height: title.intrinsicContentSize.height)
-    arrange(columns: columns, rows: rows, middle: bounds.width / 2, top: plate.frame.minY + head)
+    arrange(all, columns: columns, rows: rows, middle: bounds.width / 2, top: plate.frame.minY + head)
   }
 
   override fileprivate func isOut(_ point: NSPoint) -> Bool { !plate.frame.contains(point) }
@@ -238,13 +243,18 @@ final class FolderView: TileBoard {
   override func keyDown(with event: NSEvent) { if event.keyCode == 53 { home?.open = nil } else { super.keyDown(with: event) } }
 }
 
-/// A site's icon on a square, with its name below. It opens like a link. A folder shows the icons of up to nine of its sites, so they can be seen without opening it. Without either, it is the one that adds them.
+/// A site's icon on a square, with its name below. It opens like a link. A folder is a large piece of glass, as in the App Library of a phone: a click on one of its large icons opens that site, and anywhere else the folder. Without either, it is the one that adds them.
 final class SiteTile: BarView {
-  private static let side: CGFloat = 56
+  private static let side: CGFloat = 56, large: CGFloat = 132
+  static let card = NSSize(width: 148, height: large + 28) // Of a large folder
+  fileprivate var place: NSRect? // If it fits
+  fileprivate var isLarge = false { didSet { if isLarge != oldValue { showIcon(); needsLayout = true } } }
+  private var sites: [Bookmark] = [] // In this folder
   var bookmark: Bookmark? { didSet { if bookmark != oldValue { showName() } } }
   let icon = NSImageView()
   let name = NSTextField(labelWithString: "")
   private let plate = ColorView(Style.raised), light = ColorView()
+  private lazy var pane = glass(around: NSView(), radius: 30) // Of a large folder
   private let small = (0..<9).map { _ in NSImageView() } // In a folder
   private static let folder = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
   private(set) var dots: OpenerButton!
@@ -259,12 +269,11 @@ final class SiteTile: BarView {
     name.textColor = Style.dim
     name.alignment = .center
     name.lineBreakMode = .byTruncatingTail
-    for square in [plate, light] { square.layer?.cornerRadius = 14 }
     for icon in small { icon.imageScaling = .scaleProportionallyUpOrDown; icon.contentTintColor = Style.dim; icon.setAccessibilityElement(false) }
     dots = OpenerButton("ellipsis", bookmark?.isFolder == true ? "Edit Folder" : "Edit Shortcut", self, #selector(openMenu), size: 11)
     dots.contentTintColor = Style.dim
     dots.isHidden = true
-    ([plate, light, icon] + small + [name, dots]).forEach(addSubview)
+    ([plate] + (bookmark?.isFolder == true ? [pane] : []) + [light, icon] + small + [name, dots]).forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     clipsToBounds = true // Or the mouse is over it anywhere in the window
@@ -280,46 +289,59 @@ final class SiteTile: BarView {
     setAccessibilityLabel(name.stringValue + (bookmark?.isFolder == true ? ", folder" : ""))
   }
 
-  private var square: NSRect { NSRect(x: (bounds.width - SiteTile.side) / 2, y: 0, width: SiteTile.side, height: SiteTile.side) }
+  private var square: NSRect { let side = isLarge ? SiteTile.large : SiteTile.side; return NSRect(x: (bounds.width - side) / 2, y: 0, width: side, height: side) }
+  /// Of the large icons. With more than four sites, the last quarter has small ones.
+  private var direct: Int { isLarge ? (sites.count > 4 ? 3 : sites.count) : 0 }
 
-  /// A folder has the icons of what is in it.
   fileprivate func showIcon() {
     guard let bookmark else { return }
-    guard bookmark.isFolder else {
-      let image = SiteIcon.face(of: bookmark)
-      if icon.image !== image { icon.image = image }
-      return
-    }
-    let sites = Bookmarks.shortcuts.list(in: bookmark.id)
-    icon.image = sites.isEmpty ? SiteTile.folder : nil
-    for (index, view) in small.enumerated() {
-      let image = index < sites.count ? SiteIcon.face(of: sites[index]) : nil
-      if view.image !== image { view.image = image }
-    }
-    toolTip = ([name.stringValue] + sites.map(\.title)).joined(separator: "\n")
+    guard bookmark.isFolder else { return show(SiteIcon.face(of: bookmark), in: icon) }
+    sites = Bookmarks.shortcuts.list(in: bookmark.id)
+    show(sites.isEmpty ? SiteTile.folder : nil, in: icon)
+    let most = isLarge ? (sites.count > 4 ? 7 : 4) : 9
+    for (index, view) in small.enumerated() { show(index < min(most, sites.count) ? SiteIcon.face(of: sites[index]) : nil, in: view) }
+    toolTip = ([bookmark.title] + sites.map(\.title)).joined(separator: "\n")
+    setAccessibilityCustomActions(sites.map { site in NSAccessibilityCustomAction(name: "Open \(site.title)") { [weak self] in self?.home?.onOpen(site, nil); return true } })
+    needsLayout = true
+  }
+  private func show(_ image: NSImage?, in view: NSImageView) { if view.image !== image { view.image = image } }
+
+  /// The site whose large icon is there.
+  private func site(at event: NSEvent?) -> Bookmark? {
+    guard let event else { return nil }
+    let point = convert(event.locationInWindow, from: nil)
+    return small.prefix(direct).firstIndex { $0.frame.contains(point) }.map { sites[$0] }
   }
 
   /// While something held over this folder would go in.
   fileprivate func mark(_ on: Bool) {
     clipsToBounds = !on
-    plate.border = on ? Style.accent : nil
-    plate.layer?.borderWidth = on ? 2 : 0
-    plate.frame = square.insetBy(dx: on ? -4 : 0, dy: on ? -4 : 0) // So it shows around the held one
+    light.border = on ? Style.accent : nil
+    light.layer?.borderWidth = on ? 2 : 0
+    light.frame = square.insetBy(dx: on ? -4 : 0, dy: on ? -4 : 0) // So it shows around the held one
   }
 
   override func layout() {
     super.layout()
-    plate.frame = square
-    light.frame = square
-    icon.frame = square.insetBy(dx: bookmark == nil ? 20 : 15, dy: bookmark == nil ? 20 : 15)
-    for (index, icon) in small.enumerated() { icon.frame = NSRect(x: square.minX + 7 + CGFloat(index % 3) * 15, y: 7 + CGFloat(index / 3) * 15, width: 12, height: 12) }
-    dots.frame = NSRect(x: bounds.width - 24, y: 0, width: 24, height: 24)
-    let height = name.intrinsicContentSize.height
-    name.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
+    for view in [plate, light] { view.frame = square; view.layer?.cornerRadius = isLarge ? 30 : 14 }
+    plate.isHidden = isLarge || bookmark?.isFolder == false
+    if bookmark?.isFolder == true { pane.frame = square; pane.isHidden = !isLarge }
+    let inside: CGFloat = bookmark?.isFolder == false ? 0 : isLarge ? 46 : bookmark == nil ? 20 : 15
+    icon.frame = square.insetBy(dx: inside, dy: inside)
+    for (index, icon) in small.enumerated() {
+      if !isLarge { icon.frame = NSRect(x: square.minX + 7 + CGFloat(index % 3) * 15, y: 7 + CGFloat(index / 3) * 15, width: 12, height: 12); continue }
+      let isDirect = index < 3 || sites.count <= 4, place = isDirect ? index : 3
+      var frame = NSRect(x: square.minX + 12 + CGFloat(place % 2) * 58, y: 12 + CGFloat(place / 2) * 58, width: 50, height: 50)
+      if !isDirect { frame = NSRect(x: frame.minX + 1 + CGFloat((index - 3) % 2) * 26, y: frame.minY + 1 + CGFloat((index - 3) / 2) * 26, width: 22, height: 22) }
+      icon.frame = frame
+    }
+    dots.frame = NSRect(x: bounds.width - 24, y: isLarge ? bounds.height - 22 : 0, width: 24, height: 24)
+    let height = name.intrinsicContentSize.height, room: CGFloat = isLarge ? 22 : 0 // For the dots
+    name.frame = NSRect(x: room, y: bounds.height - height - (isLarge ? 2 : 0), width: bounds.width - 2 * room, height: height)
   }
 
   fileprivate func glow(_ on: Bool) {
-    light.color = on ? Style.buttonHover : nil
+    light.color = on && !isLarge ? Style.buttonHover : on ? Style.hover : nil
     name.textColor = on || Backdrop.chosen != .plain ? Style.text : board is FolderView ? Style.onGlass : Style.dim // On a colour, it has to stand out more
     dots.isHidden = !on || bookmark == nil
   }
@@ -330,7 +352,7 @@ final class SiteTile: BarView {
   @objc private func openMenu() { choices?.open(under: dots) }
   private func open(_ event: NSEvent?) {
     if let event, !bounds.contains(convert(event.locationInWindow, from: nil)) { return }
-    if let bookmark, bookmark.isFolder { home?.open = bookmark.id } else if let bookmark { home?.onOpen(bookmark, event) } else if let home {
+    if let site = site(at: event) { home?.onOpen(site, event) } else if let bookmark, bookmark.isFolder { home?.open = bookmark.id } else if let bookmark { home?.onOpen(bookmark, event) } else if let home {
       if let folder = board?.folder { return home.onAdd(folder) }
       let menu = NSMenu()
       menu.items = [ActionItem("Add Site…") { home.onAdd(nil) }, ActionItem("New Folder…") { home.onAddFolder() }]
@@ -349,7 +371,7 @@ final class SiteTile: BarView {
   override func mouseUp(with event: NSEvent) { if board?.drop() == false { open(event) } }
   override func otherMouseDown(with event: NSEvent) { if event.buttonNumber != 2 { super.otherMouseDown(with: event) } }
   override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { open(event) } else { super.otherMouseUp(with: event) } }
-  override func menu(for event: NSEvent) -> NSMenu? { choices }
+  override func menu(for event: NSEvent) -> NSMenu? { site(at: event).flatMap { home?.makeMenu($0) } ?? choices }
   override func accessibilityPerformPress() -> Bool { open(nil); return true }
   override func accessibilityPerformShowMenu() -> Bool { openMenu(); return bookmark != nil }
 }

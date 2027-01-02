@@ -60,11 +60,15 @@ struct Bookmark: Codable, Hashable {
 
   // MARK: Folders
 
+  /// For a new icon.
+  func refresh() { NotificationCenter.default.post(name: Bookmarks.changed, object: nil) }
+
   var folders: [Bookmark] { all.filter(\.isFolder) }
-  /// What is in a folder, or beside the folders. What lost its folder is there too.
+  /// What is in a folder, or beside the folders, with the folders last. What lost its folder is there too.
   func list(in folder: UUID?) -> [Bookmark] {
     let ids = Set(folders.map(\.id))
-    return all.filter { item in item.folder.flatMap { ids.contains($0) ? $0 : nil } == folder }
+    let list = all.filter { item in item.folder.flatMap { ids.contains($0) ? $0 : nil } == folder }
+    return list.filter { !$0.isFolder } + list.filter(\.isFolder)
   }
 
   /// With a site, the folder takes its place and has it inside.

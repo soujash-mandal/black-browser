@@ -1076,6 +1076,7 @@ final class BrowserWindow: NSWindow {
       SiteIcon.remember(icon, for: site)
       update()
     }
+    Task { if await SiteIcon.loadLarge(for: page, host: page.url?.host ?? "") { Bookmarks.shortcuts.refresh() } }
   }
 
   func webView(_ page: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

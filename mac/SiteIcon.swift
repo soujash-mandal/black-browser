@@ -14,14 +14,55 @@ import WebKit
       """
     guard let links = try? await page.evaluateJavaScript(find, contentWorld: Describer.world) as? [String] else { return nil }
     for link in links {
-      guard let url = URL(string: link), ["http", "https", "data"].contains(url.scheme) else { continue }
-      let request = URLRequest(url: url, timeoutInterval: 10)
-      guard let (data, response) = try? await session.data(for: request), data.count < 300_000,
-            (response as? HTTPURLResponse)?.statusCode ?? 200 == 200, let image = NSImage(data: data), image.isValid else { continue }
+      guard let image = await get(link, most: 300_000) else { continue }
       image.size = NSSize(width: 16, height: 16)
       return image
     }
     return nil
+  }
+
+  private static func get(_ link: String, most: Int) async -> NSImage? {
+    guard let url = URL(string: link), ["http", "https", "data"].contains(url.scheme) else { return nil }
+    let request = URLRequest(url: url, timeoutInterval: 10)
+    guard let (data, response) = try? await session.data(for: request), data.count < most,
+          (response as? HTTPURLResponse)?.statusCode ?? 200 == 200, let image = NSImage(data: data), image.isValid else { return nil }
+    return image
+  }
+
+  // MARK: Large icons, for shortcuts
+
+  private static var large: [String: NSImage?] = [:] // By site, also when there is none
+  private static var asked: Set<String> = [] // Once for each time the app runs
+  private static let largeSide = 180
+
+  /// The one that the page has for the home screen of a phone. Only for a site with a shortcut. True if there is one.
+  static func loadLarge(for page: WKWebView, host: String) async -> Bool {
+    let site = site(of: host)
+    guard !asked.contains(site), Bookmarks.shortcuts.all.contains(where: { self.site(of: $0.url.host) == site }) else { return false }
+    asked.insert(site)
+    let find = """
+      (() => {
+        const size = (link) => Math.max(0, ...(link.getAttribute('sizes') || '').split(/\\s+/).map((one) => parseInt(one) || 0))
+        const all = (rel) => [...document.querySelectorAll(rel)].sort((a, b) => size(b) - size(a))
+        return [...all('link[rel~="apple-touch-icon" i], link[rel~="apple-touch-icon-precomposed" i]'), ...all('link[rel~="icon" i]').filter((link) => size(link) >= 96)].map((link) => link.href).slice(0, 4)
+          .concat(/^http/.test(location.protocol) ? [new URL('/apple-touch-icon.png', location.href).href] : [])
+      })()
+      """
+    guard let links = try? await page.evaluateJavaScript(find, contentWorld: Describer.world) as? [String] else { return false }
+    for link in links {
+      guard let image = await get(link, most: 1_000_000), image.representations.map(\.pixelsWide).max() ?? 0 >= 57 else { continue }
+      guard History.shared.has(site) else { return false }
+      large[site] = image
+      write(image, side: largeSide, to: file(site + largeMark))
+      return true
+    }
+    return false
+  }
+  private static let largeMark = "@large" // No host has this sign
+
+  private static func knownLarge(_ site: String) -> NSImage? {
+    if large[site] == nil { large[site] = .some(History.shared.has(site) ? read(site + largeMark, side: largeSide) : nil) }
+    return large[site]!
   }
 
   // MARK: Kept icons
@@ -39,41 +80,48 @@ import WebKit
     return known[site]! ?? globe
   }
 
-  private static var letters: [String: NSImage] = [:]
+  private static var faces: [String: (source: NSImage?, face: NSImage)] = [:]
   private static let paints: [NSColor] = [.systemBlue, .systemPink, .systemOrange, .systemGreen, .systemPurple, .systemTeal, .systemIndigo, .systemRed]
 
-  /// For a shortcut: its icon, or the first letter of its name on a colour until the site was visited.
-  static func face(of bookmark: Bookmark) -> NSImage? {
-    let icon = known(for: bookmark.url)
-    guard icon === globe, let letter = bookmark.title.first(where: { $0.isLetter || $0.isNumber })?.uppercased() else { return icon }
-    let site = site(of: bookmark.url.host), key = letter + site
-    if let image = letters[key] { return image }
+  /// For a shortcut: a square with round corners, like an app on a phone. It has the site's large icon, its small one on white, or the first letter of its name on a colour until the site was visited.
+  static func face(of bookmark: Bookmark) -> NSImage {
+    let site = site(of: bookmark.url.host), small = known(for: bookmark.url), big = knownLarge(site)
+    let source = big ?? (small === globe ? nil : small)
+    let letter = (bookmark.title.first { $0.isLetter || $0.isNumber } ?? "•").uppercased(), key = letter + site
+    if let old = faces[key], old.source === source { return old.face }
     let paint = paints[site.utf8.reduce(0) { ($0 * 31 + Int($1)) % 9973 } % paints.count] // The same one each time
-    let image = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { all in
-      paint.setFill()
-      NSBezierPath(roundedRect: all, xRadius: 7, yRadius: 7).fill()
-      let text = NSAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 20, weight: .semibold), .foregroundColor: NSColor.white]), size = text.size()
+    let face = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { all in
+      NSBezierPath(roundedRect: all, xRadius: 15, yRadius: 15).addClip()
+      NSGraphicsContext.current?.imageInterpolation = .high
+      (source == nil ? paint : .white).setFill()
+      all.fill()
+      if let source { source.draw(in: big == nil ? all.insetBy(dx: 16, dy: 16) : all); return true }
+      let text = NSAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 34, weight: .semibold), .foregroundColor: NSColor.white]), size = text.size()
       text.draw(at: NSPoint(x: (all.width - size.width) / 2, y: (all.height - size.height) / 2))
       return true
     }
-    letters[key] = image
-    return image
+    faces[key] = (source, face)
+    return face
   }
 
   static func remember(_ icon: NSImage, for host: String) {
     let site = site(of: host)
     guard History.shared.has(site) else { return }
     known[site] = icon
-    // Drawn anew at one small size, so nothing of the site's own file is kept.
-    guard let file = file(site), let small = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
-                                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
-    small.size = NSSize(width: 16, height: 16)
+    write(icon, side: 32, to: file(site))
+  }
+
+  /// Drawn anew at that many pixels, so nothing of the site's own file is kept.
+  private static func write(_ icon: NSImage, side: Int, to file: URL?) {
+    guard let file, let copy = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
+                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+    copy.size = NSSize(width: side / 2, height: side / 2)
     NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: small)
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: copy)
     NSGraphicsContext.current?.imageInterpolation = .high
-    icon.draw(in: NSRect(x: 0, y: 0, width: 16, height: 16))
+    icon.draw(in: NSRect(origin: .zero, size: copy.size))
     NSGraphicsContext.restoreGraphicsState()
-    guard let data = small.representation(using: .png, properties: [:]) else { return }
+    guard let data = copy.representation(using: .png, properties: [:]) else { return }
     writer.async {
       PrivateFile.write(data, to: file)
       trim(file.deletingLastPathComponent())
@@ -82,11 +130,13 @@ import WebKit
 
   static func forget(_ site: String) {
     known[site] = nil
-    if let file = file(site) { writer.async { try? FileManager.default.removeItem(at: file) } }
+    large[site] = nil
+    asked.remove(site)
+    for file in [file(site), file(site + largeMark)].compactMap({ $0 }) { writer.async { try? FileManager.default.removeItem(at: file) } }
   }
 
   static func forgetAll() {
-    known = [:]
+    (known, large, asked, faces) = ([:], [:], [], [:])
     if let folder { writer.async { try? FileManager.default.removeItem(at: folder) } }
   }
 
@@ -111,13 +161,13 @@ import WebKit
     return folder?.appendingPathComponent(name + ".png")
   }
 
-  /// Takes only what `remember` could have written: a small PNG of the right size.
-  private static func read(_ site: String) -> NSImage? {
+  /// Takes only what `remember` could have written: a PNG of the right size.
+  private static func read(_ site: String, side: Int = 32) -> NSImage? {
     guard let file = file(site), let about = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-          about.isRegularFile == true, about.fileSize ?? .max < 20_000,
+          about.isRegularFile == true, about.fileSize ?? .max < side * side * 5,
           let data = try? Data(contentsOf: file), data.starts(with: [0x89, 0x50, 0x4E, 0x47]),
-          let image = NSBitmapImageRep(data: data), image.pixelsWide == 32, image.pixelsHigh == 32 else { return nil }
-    let icon = NSImage(size: NSSize(width: 16, height: 16))
+          let image = NSBitmapImageRep(data: data), image.pixelsWide == side, image.pixelsHigh == side else { return nil }
+    let icon = NSImage(size: NSSize(width: side / 2, height: side / 2))
     image.size = icon.size
     icon.addRepresentation(image)
     return icon
