@@ -16,6 +16,10 @@ final class SettingsView: BarView, OwnView {
     var saved: Int // In the collections
     var folders: Int
     var missing: [String] // Programs that downloads need
+    var size: Double
+    var quality: VideoQuality
+    var hasBookmarks: Bool
+    var pairs: [[String]] // Sites that may open tabs
     var update: String?
     var hasToWait: Bool
   }
@@ -24,8 +28,14 @@ final class SettingsView: BarView, OwnView {
   private let scroll = NSScrollView()
   private let all = BarView()
   private var tiles: [SettingsTile] = []
-  private let theme = ThemeControl()
+  private let theme = ChoiceControl("Theme", Theme.allCases.map(\.title), { Theme.allCases.firstIndex(of: .chosen) }) { Theme.chosen = Theme.allCases[$0] }
   private let engines = SearchEngine.allCases.map(EngineButton.init)
+  private let starts = [("An empty tab", false), ("My last tabs", true)].map { title, last in RadioButton(title, { SavedWindow.opensLastTabs == last }) { SavedWindow.opensLastTabs = last } }
+  private let sizes = ChoiceControl("Page size", PageSize.all.map { "\(Int($0 * 100))%" }, { PageSize.all.firstIndex(of: PageSize.chosen) }) { PageSize.chosen = PageSize.all[$0] }
+  private let qualities = ChoiceControl("Video quality", VideoQuality.allCases.map(\.title), { VideoQuality.allCases.firstIndex(of: .chosen) }) { VideoQuality.chosen = VideoQuality.allCases[$0] }
+  private let bar = SwitchButton("Show the bookmarks bar", { !Bookmarks.hidesBar }) { Bookmarks.hidesBar.toggle() }
+  private var part = History.Part.all // To clear
+  private lazy var clearParts = ChoiceControl("How much to clear", History.Part.allCases.map(\.title), { [weak self] in History.Part.allCases.firstIndex { $0 == self?.part } }) { [weak self] in self?.part = History.Part.allCases[$0] }
   private var controls: [NSControl] = []
   private var state: State?
   private var downloads: VideoLibrary.Space? // None until it is measured
@@ -42,9 +52,11 @@ final class SettingsView: BarView, OwnView {
     scroll.automaticallyAdjustsContentInsets = false
     addSubview(scroll)
     let center = NotificationCenter.default
-    for name in [Theme.changed, SearchEngine.changed, AdBlocker.changed, History.changed, VideoLibrary.changed, Collections.changed, NSApplication.didBecomeActiveNotification] {
+    for name in [Theme.changed, SearchEngine.changed, AdBlocker.changed, History.changed, VideoLibrary.changed, Collections.changed, Bookmarks.changed, NewTabs.changed, PageSize.changed, NSApplication.didBecomeActiveNotification] {
       center.addObserver(self, selector: #selector(refresh), name: name, object: nil)
     }
+    for control in starts { control.onPick = { [weak self] in self?.refresh() } }
+    qualities.onPick = { [weak self] in self?.refresh() }
     refresh()
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -65,12 +77,13 @@ final class SettingsView: BarView, OwnView {
   @objc func refresh() {
     if isHidden { return } // In a tab at the back. It catches up when it is shown
     measure()
-    theme.show()
-    engines.forEach { $0.show() }
+    [theme, sizes, qualities, clearParts].forEach { $0.show() }
+    (engines + starts + [bar]).forEach { $0.show() }
     let days = History.shared.lastVisits(days: 7)
     let new = State(theme: .chosen, engine: .chosen, sites: AdBlocker.sitesWithAds, downloads: downloads, pages: History.shared.count, days: days.map(\.pages), today: days.last?.day ?? Date(),
                     listAge: SettingsView.age(of: AdBlocker.listDate), saved: Collections.shared.items.filter { $0.link != nil }.count, folders: Collections.shared.folders.count,
-                    missing: VideoDownload.programs.filter { VideoDownload.find($0) == nil }, update: Update.waiting?.name, hasToWait: Update.hasToWait)
+                    missing: VideoDownload.programs.filter { VideoDownload.find($0) == nil }, size: PageSize.chosen, quality: .chosen, hasBookmarks: !Bookmarks.shared.all.isEmpty, pairs: NewTabs.pairs,
+                    update: Update.waiting?.name, hasToWait: Update.hasToWait)
     guard new != state else { return }
     state = new
     let place = controls.firstIndex { $0 === window?.firstResponder }
@@ -106,7 +119,8 @@ final class SettingsView: BarView, OwnView {
     let blocks = state.sites.map { site in TextButton("Block Ads", "Block ads on \(site)") { AdBlocker.block(site) } }
     let finder = TextButton("Show in Finder", "Show downloads in Finder") { VideoLibrary.open() }
     finder.toolTip = (VideoLibrary.folder.path as NSString).abbreviatingWithTildeInPath
-    let clear = TextButton("Clear History…") { NSApp.sendAction(#selector(AppDelegate.clearHistory(_:)), to: nil, from: nil) }
+    let clear = TextButton("Clear…", "Clear History…") { [weak self] in if let self { (NSApp.delegate as? AppDelegate)?.askToClear(part) } }
+    let stops = state.pairs.map { pair in TextButton("Stop", "Stop \(pair[0]) from opening tabs to \(pair[1])") { NewTabs.forget(pair) } }
     let update = state.update.map { new in
       let button = TextButton("Update to \(new)" + (state.hasToWait ? " After the Download" : "")) { NSApp.sendAction(#selector(AppDelegate.updateApp(_:)), to: nil, from: nil) }
       button.isEnabled = !state.hasToWait
@@ -119,23 +133,35 @@ final class SettingsView: BarView, OwnView {
       self?.browser?.clipboard.setString(command, forType: .string)
       self?.browser?.showNote("Copied. Paste it in Terminal.")
     }
-    controls = [theme] + engines + blocks + [collections] + [copy].compactMap { $0 } + [finder, clear] + [update].compactMap { $0 }
+    controls = [theme] + engines + blocks + [collections] + [copy].compactMap { $0 } + [finder, clearParts, clear] + starts + [sizes, qualities, bar] + stops + [update].compactMap { $0 }
 
     let count = state.sites.count
     let ads = count == 0 ? "Ads are blocked on every site" : "Ads are blocked everywhere except on \(count) site\(count == 1 ? "" : "s")"
     let size = (state.downloads.map { fileSize($0.bytes) } ?? " ").split(whereSeparator: \.isWhitespace).map(String.init)
     let files = state.downloads.map { "\($0.files.formatted()) file\($0.files == 1 ? "" : "s") in Movies" } ?? " "
+    let quality = switch state.quality {
+    case .ask: "You choose the quality each time."
+    case .best: "Saves the largest one that plays in every Mac app."
+    case .hd: "Saves 1080p, or the next one below it."
+    case .sound: "Saves only the sound, as M4A."
+    }
     let saved = "saved page\(state.saved == 1 ? "" : "s")" + (state.folders == 0 ? "" : ", \(state.folders) folder\(state.folders == 1 ? "" : "s")")
     return [
       SettingsTile("Theme", "circle.lefthalf.filled", 2, [ThemePicture(state.theme)], end: theme),
       SettingsTile("Search engine", "magnifyingglass", 2, [EngineName(state.engine), label("Words you type in the address bar go here when you press Return.", 12, color: Style.dim)], end: EngineRow(engines)),
-      SettingsTile("Ads", "checkmark.shield", 2, [label(ads, 17, .semibold)] + (count == 0 ? [] : [SiteList(Array(zip(state.sites, blocks)))]) + [label(state.listAge, 12, color: Style.dim)],
+      SettingsTile("Ads", "checkmark.shield", 2, [label(ads, 17, .semibold)] + (count == 0 ? [] : [SiteList(zip(state.sites, blocks).map { ($0, nil, $1) })]) + [label(state.listAge, 12, color: Style.dim)],
                    end: label("To show ads on a site, open it and turn off Block Ads on This Site in the menu." + (count == 0 ? "" : " Pages that are open change when you reload them."), 12, color: Style.dim)),
       SettingsTile("Collections", "rectangle.stack", 1, [bigNumber(state.saved.formatted()), label(saved, 12, color: Style.dim)], end: collections),
       SettingsTile("Video tools", "wrench.and.screwdriver", 1, [ToolList(missing: state.missing)] + (copy == nil ? [] : [label(command.replacingOccurrences(of: "-", with: "\u{2011}"), 12, color: Style.dim)]),
                    end: copy ?? label("Downloads of videos use these.", 12, color: Style.dim)),
       SettingsTile("Downloads", "arrow.down.circle", 2, [bigNumber(size.first ?? " ", size.dropFirst().joined(separator: " ")), label(files, 12, color: Style.dim), SpaceBar(state.downloads)], end: finder),
-      SettingsTile("History", "clock", 2, [HistoryFacts(state.pages, state.days, until: state.today)], end: clear),
+      SettingsTile("History", "clock", 2, [HistoryFacts(state.pages, state.days, until: state.today)], end: PartRow([clearParts, clear])),
+      SettingsTile("App opens with", "macwindow", 1, [RadioList("App opens with", starts)]),
+      SettingsTile("Page size", "textformat.size", 1, [bigNumber("\(Int(state.size * 100))%"), label("in new tabs, and with Cmd+0", 12, color: Style.dim)], end: sizes),
+      SettingsTile("Video downloads", "film", 2, [label(quality, 13)] + (state.quality == .ask ? [] : [label("Replace Quality still shows the whole list for a saved video.", 12, color: Style.dim)]), end: qualities),
+      SettingsTile("Bookmarks bar", "star", 2, [SwitchRow("Show it below the address", bar)], end: label(state.hasBookmarks ? "The same as Cmd+Shift+B." : "It shows once you have a bookmark. Click the star in the address bar to add one.", 12, color: Style.dim)),
+      SettingsTile("Sites that may open tabs", "plus.square.on.square", 2, state.pairs.isEmpty ? [label("You haven't allowed any site to open another one.", 13)] : [SiteList(zip(state.pairs, stops).map { ($0[0], "May open tabs to \($0[1])", $1) })],
+                   end: label("When a new tab is stopped, Open in the note allows it from then on.", 12, color: Style.dim)),
       SettingsTile("", "", 4, [AboutRow(update)]),
     ]
   }
@@ -326,13 +352,13 @@ private final class EngineRow: BarView, TilePart {
   func height(_ width: CGFloat) -> CGFloat { 44 }
 }
 
-/// The sites where ads are shown, each with a button to block them again.
+/// Sites with a button for each, and maybe a second line about them.
 private final class SiteList: BarView, TilePart {
   private static let row: CGFloat = 38
-  private let rows: [(icon: NSImageView, name: NSTextField, button: TextButton)]
+  private let rows: [(icon: NSImageView, name: NSTextField, about: NSTextField?, button: TextButton)]
 
-  init(_ sites: [(String, TextButton)]) {
-    rows = sites.map { site, button in
+  init(_ sites: [(String, String?, TextButton)]) {
+    rows = sites.map { site, about, button in
       let icon = NSImageView(), name = NSTextField(labelWithString: site)
       icon.image = SiteIcon.known(for: URL(string: "https://\(site)"))
       icon.contentTintColor = Style.dim
@@ -341,10 +367,13 @@ private final class SiteList: BarView, TilePart {
       name.textColor = Style.text
       name.lineBreakMode = .byTruncatingMiddle
       name.toolTip = site
-      return (icon, name, button)
+      let second = about.map { label($0, 12, color: Style.dim, wraps: false) }
+      second?.lineBreakMode = .byTruncatingMiddle
+      second?.toolTip = about
+      return (icon, name, second, button)
     }
     super.init()
-    for row in rows { [row.icon, row.name, row.button].forEach(addSubview) }
+    for row in rows { [row.icon, row.name, row.about, row.button].compactMap { $0 }.forEach(addSubview) }
   }
   required init?(coder: NSCoder) { fatalError() }
   override var mouseDownCanMoveWindow: Bool { false }
@@ -356,7 +385,9 @@ private final class SiteList: BarView, TilePart {
       let middle = (CGFloat(index) + 0.5) * SiteList.row, size = row.button.fittingSize, high = row.name.intrinsicContentSize.height
       row.icon.frame = NSRect(x: 0, y: middle - 8, width: 16, height: 16)
       row.button.frame = NSRect(x: bounds.width - size.width, y: middle - size.height / 2, width: size.width, height: size.height)
-      row.name.frame = NSRect(x: 22, y: (middle - high / 2).rounded(), width: max(0, row.button.frame.minX - 22 - Style.gap), height: high)
+      let wide = max(0, row.button.frame.minX - 22 - Style.gap)
+      row.name.frame = NSRect(x: 22, y: (row.about == nil ? middle - high / 2 : middle - high).rounded(), width: wide, height: high)
+      row.about?.frame = NSRect(x: 22, y: row.name.frame.maxY, width: wide, height: 16)
     }
   }
 }
@@ -401,24 +432,27 @@ private final class AboutRow: BarView, TilePart {
 
 // MARK: Controls
 
-/// Same as Mac, light or dark. It changes the same setting as the Theme menu.
-private final class ThemeControl: NSSegmentedControl {
-  init() {
+/// One of a few words or numbers.
+final class ChoiceControl: NSSegmentedControl {
+  private let now: () -> Int?, pick: (Int) -> Void
+  var onPick: () -> Void = {}
+
+  init(_ name: String, _ titles: [String], _ now: @escaping () -> Int?, _ pick: @escaping (Int) -> Void) {
+    (self.now, self.pick) = (now, pick)
     super.init(frame: .zero)
-    let themes = Theme.allCases
-    segmentCount = themes.count
-    for (index, theme) in themes.enumerated() { setLabel(theme.title, forSegment: index) }
+    segmentCount = titles.count
+    for (index, title) in titles.enumerated() { setLabel(title, forSegment: index) }
     trackingMode = .selectOne
     segmentDistribution = .fit
     target = self
     action = #selector(picked)
-    setAccessibilityLabel("Theme")
+    setAccessibilityLabel(name)
     show()
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func show() { selectedSegment = Theme.allCases.firstIndex(of: .chosen) ?? 0 }
-  @objc private func picked() { Theme.chosen = Theme.allCases[selectedSegment] }
+  func show() { selectedSegment = now() ?? 0 }
+  @objc private func picked() { pick(selectedSegment); onPick() }
 
   override var acceptsFirstResponder: Bool { true }
   override var canBecomeKeyView: Bool { true }
@@ -430,45 +464,37 @@ private final class ThemeControl: NSSegmentedControl {
   }
 }
 
-/// One of the search engines, as its logo. The one in use has a blue ring.
-private final class EngineButton: NSButton, Painted {
-  private let engine: SearchEngine
-  private var hovered = false { didSet { repaint() } }
-  private var focused = false { didSet { repaint() } }
+/// Something that is on or off, or one of several. What it looks like is up to each kind.
+class OptionButton: NSButton, Painted {
+  private let now: () -> Bool, pick: () -> Void
+  var onPick: () -> Void = {}
+  private(set) var hovered = false { didSet { repaint() } }
+  private(set) var focused = false { didSet { repaint() } }
+  var isChosen: Bool { now() }
 
-  init(_ engine: SearchEngine) {
-    self.engine = engine
+  init(_ name: String, _ now: @escaping () -> Bool, _ pick: @escaping () -> Void) {
+    (self.now, self.pick) = (now, pick)
     super.init(frame: .zero)
     title = ""
-    image = engine.logo?.copy() as? NSImage
-    image?.size = NSSize(width: 22, height: 22)
-    imagePosition = .imageOnly
     isBordered = false
     focusRingType = .none
     wantsLayer = true
-    layer?.cornerRadius = 10
-    toolTip = engine.title
     target = self
     action = #selector(picked)
     setAccessibilityRole(.radioButton)
-    setAccessibilityLabel(engine.title)
+    setAccessibilityLabel(name)
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     show()
   }
   required init?(coder: NSCoder) { fatalError() }
 
   func show() {
-    setAccessibilityValue(engine == .chosen ? 1 : 0)
+    setAccessibilityValue(isChosen ? 1 : 0)
     repaint()
   }
-  @objc private func picked() { SearchEngine.chosen = engine }
+  @objc private func picked() { pick(); onPick(); show() }
 
-  func paint() {
-    let isChosen = engine == .chosen
-    layer?.backgroundColor = (hovered || focused ? Style.buttonPressed : Style.buttonHover).cgColor
-    layer?.borderWidth = isChosen ? 2 : focused ? 1 : 0
-    layer?.borderColor = (isChosen ? Style.blue : Style.edge).cgColor
-  }
+  func paint() { needsDisplay = true }
   override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
   override var mouseDownCanMoveWindow: Bool { false }
   override func mouseEntered(with event: NSEvent) { hovered = true }
@@ -478,6 +504,25 @@ private final class EngineButton: NSButton, Painted {
   override func becomeFirstResponder() -> Bool { focused = true; scrollToVisible(bounds.insetBy(dx: 0, dy: -40)); return true }
   override func resignFirstResponder() -> Bool { focused = false; return true }
   override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { super.keyDown(with: event) } }
+}
+
+/// One of the search engines, as its logo. The one in use has a blue ring.
+private final class EngineButton: OptionButton {
+  init(_ engine: SearchEngine) {
+    super.init(engine.title, { engine == .chosen }) { SearchEngine.chosen = engine }
+    image = engine.logo?.copy() as? NSImage
+    image?.size = NSSize(width: 22, height: 22)
+    imagePosition = .imageOnly
+    layer?.cornerRadius = 10
+    toolTip = engine.title
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    layer?.backgroundColor = (hovered || focused ? Style.buttonPressed : Style.buttonHover).cgColor
+    layer?.borderWidth = isChosen ? 2 : focused ? 1 : 0
+    layer?.borderColor = (isChosen ? Style.blue : Style.edge).cgColor
+  }
 }
 
 /// A button with text, for the app's own pages.

@@ -56,6 +56,14 @@ enum PrivateFile {
   static let changed = Notification.Name("HistoryChanged")
   private static let limit = 10_000
 
+  /// What can be cleared.
+  enum Part: CaseIterable {
+    case hour, today, all
+    var title: String { self == .hour ? "Last Hour" : self == .today ? "Today" : "All" }
+    var name: String { self == .hour ? "the last hour" : self == .today ? "today" : "all days" }
+    func start(_ now: Date = Date()) -> Date? { self == .hour ? now.addingTimeInterval(-3600) : self == .today ? Calendar.current.startOfDay(for: now) : nil }
+  }
+
   private let file: URL?
   var folder: URL? { file?.deletingLastPathComponent() }
   private var visits: [URL: Visit] = [:] { didSet { sorted = nil } }
@@ -115,6 +123,16 @@ enum PrivateFile {
     saveNow()
   }
 
+  /// The pages whose last visit was then or later.
+  func remove(since start: Date) {
+    let gone = visits.values.filter { $0.last >= start }
+    visits = visits.filter { $0.value.last < start }
+    let left = Set(visits.values.map { SiteIcon.site(of: $0.url.host) })
+    Set(gone.map { SiteIcon.site(of: $0.url.host) }).subtracting(left).forEach(SiteIcon.forget)
+    save()
+    saveNow()
+  }
+
   /// A site's icon goes with its last page.
   private func drop(_ url: URL) {
     visits[url] = nil
@@ -155,6 +173,8 @@ enum PrivateFile {
 
   /// How many pages there are.
   var count: Int { visits.count }
+
+  func count(since start: Date) -> Int { visits.values.lazy.filter { $0.last >= start }.count }
 
   /// How many pages were last visited on each of the latest days, today at the end. Earlier visits to them are not kept.
   func lastVisits(days: Int, until now: Date = Date()) -> [(day: Date, pages: Int)] {

@@ -255,7 +255,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   func download(_ item: CollectionItem, under view: NSView) {
     guard let link = item.link, let browser else { return }
-    browser.openPanel(for: store.download(link, in: browser), of: item, under: view)
+    browser.openPanel(for: store.download(link, in: browser, picks: item.video == nil), of: item, under: view)
   }
 
   func stopDownload(_ item: CollectionItem) { item.link.flatMap { store.downloads[$0.id] }?.stop() }

@@ -2,6 +2,25 @@ import AppKit
 import VideoToolbox
 import WebKit
 
+/// What is saved when someone downloads a video.
+enum VideoQuality: String, CaseIterable {
+  case ask, best, hd, sound
+
+  static var chosen: VideoQuality {
+    get { UserDefaults.standard.string(forKey: "videoQuality").flatMap(VideoQuality.init) ?? .ask }
+    set { UserDefaults.standard.set(newValue.rawValue, forKey: "videoQuality") }
+  }
+
+  var title: String {
+    switch self {
+    case .ask: "Ask"
+    case .best: "Best for Mac"
+    case .hd: "1080p"
+    case .sound: "Sound Only"
+    }
+  }
+}
+
 /// The video download of one tab, or of one saved link: finds the qualities, then saves one of them with yt-dlp, a separate program.
 /// It carries on when its tab is closed or shows another page.
 @MainActor final class VideoDownload {
@@ -47,6 +66,7 @@ import WebKit
   private var hasMoved = false // If the tab shows another page by now
   private var turn = 0 // Goes up with every start and stop, so what an earlier one still finds is left out
   private var job: Job?
+  private(set) var picks = false // If the quality from the settings is saved as soon as it is found
 
   static func find(_ program: String) -> String? {
     places.map { "\($0)/\(program)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -68,12 +88,13 @@ import WebKit
 
   // MARK: Steps
 
-  /// Finds the qualities of the video that is on the page now.
-  func look() {
+  /// Finds the qualities of the video that is on the page now. With `picks`, it saves the one from the settings without asking, if there is one.
+  func look(picks: Bool = false) {
     let saved = link.flatMap(Collections.shared.link)?.link?.address
     guard !isRunning, let page = saved ?? tab?.page.url else { return }
     stopJob()
     let turn = turn
+    self.picks = picks && VideoQuality.chosen != .ask
     guard VideoDownload.programs.allSatisfy({ VideoDownload.find($0) != nil }) else {
       return state = .failed("Saving videos needs two free programs, yt-dlp and ffmpeg. Run the command in Terminal, then try again.", needsInstall: true)
     }
@@ -91,13 +112,22 @@ import WebKit
       case .success(let info):
         self.info = info
         state = .choices
+        if self.picks, let choice = pick(from: info) { save(choice, isPicked: true) }
       case .failure(let problem): fail(problem)
       }
     }
   }
 
-  func save(_ choice: VideoChoice) {
+  /// Nothing if that one is on this Mac already, so the list shows instead.
+  private func pick(from info: VideoInfo) -> VideoChoice? {
+    guard let choice = info.choice(for: .chosen) else { return nil }
+    let item = link.map(Collections.shared.link) ?? pages.first.flatMap { Collections.shared.item(for: $0.address) }
+    return item?.video.map(choice.isQuality) == true ? nil : choice
+  }
+
+  func save(_ choice: VideoChoice, isPicked: Bool = false) {
     guard case .choices = state, let info else { return }
+    picks = isPicked
     stopJob()
     let turn = turn
     state = .saving(choice, 0)
@@ -165,6 +195,7 @@ import WebKit
   func follow(_ tab: Tab) {
     if case .idle = state { return }
     hasMoved = VideoDownload.place(of: tab) != address
+    if case .looking = state, picks { return } // It is as good as started
     if hasMoved, !isRunning, isSeen, browser?.isShowing(self) != true || !hasEnded { reset() }
   }
 
@@ -471,6 +502,9 @@ struct VideoChoice: Sendable, Equatable {
 
   var format: String { parts.map { "b*[format_id=\"\($0.id.replacingOccurrences(of: #"["\\]"#, with: #"\\$0"#, options: .regularExpression))\"]" }.joined(separator: "+") }
 
+  /// If a saved file is the same one.
+  func isQuality(of video: SavedVideo) -> Bool { video.isSound ? isSound : !isSound && video.quality == "\(quality)p" }
+
   /// One number for the picture and the sound, by how large each is.
   func progress(_ done: [String: Double]) -> Double {
     guard parts.count == 2 else { return done.values.max() ?? 0 }
@@ -515,6 +549,17 @@ struct VideoInfo: Sendable {
   func choice(like old: VideoChoice) -> VideoChoice? {
     let same = choices.filter { $0.isSound == old.isSound }
     return same.first { $0.quality <= old.quality } ?? same.last
+  }
+
+  /// The one that the settings ask for, or the nearest. Nothing if someone has to choose.
+  func choice(for wanted: VideoQuality) -> VideoChoice? {
+    let videos = choices.filter { !$0.isSound }, near = videos.first { $0.quality <= 1080 } ?? videos.last ?? choices.first
+    switch wanted {
+    case .ask: return nil
+    case .best: return videos.first(where: \.isBest) ?? near
+    case .hd: return near
+    case .sound: return choices.first(where: \.isSound)
+    }
   }
 
   private struct Format {

@@ -42,6 +42,9 @@ import AppKit
     // A little below and to the right of the current window, so both can be seen.
     let from = browsers.first { $0.window === NSApp.mainWindow }?.window
     let browser = Browser(below: from)
+    browser.onClosing = { [weak self, weak browser] in // The app quits with its last window, and by then the tabs are gone
+      if let self, let browser, browsers.count == 1, SavedWindow.opensLastTabs { _ = SavedWindow.save([browser]) }
+    }
     browser.onClose = { [weak self, weak browser] in self?.browsers.removeAll { $0 === browser } }
     browsers.append(browser)
   }
@@ -52,6 +55,7 @@ import AppKit
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    if SavedWindow.opensLastTabs, !browsers.isEmpty { _ = SavedWindow.save(browsers) }
     History.shared.saveNow(wait: true)
     SiteIcon.finish()
     VideoDownload.stopAll()
@@ -69,13 +73,28 @@ import AppKit
 
   @objc private func openFromMenu(_ item: NSMenuItem) { if let url = item.representedObject as? URL { open(url) } }
 
-  @objc func clearHistory(_ sender: Any?) {
+  @objc func clearHistory(_ sender: Any?) { askToClear(.all) }
+
+  func askToClear(_ part: History.Part) {
+    let start = part.start(), pages = start.map(History.shared.count)
+    if pages == 0 { browsers.first { $0.window === NSApp.mainWindow }?.showNote("No pages from \(part.name)"); return }
     let alert = NSAlert()
-    alert.messageText = "Clear all history?"
-    alert.informativeText = "This can't be undone. Saved videos stay, but start from the beginning again. Cookies stay too, so you stay signed in to sites."
+    (alert.messageText, alert.informativeText) = AppDelegate.question(part, pages: pages ?? 0)
     alert.addButton(withTitle: "Clear History").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel")
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    if alert.runModal() == .alertFirstButtonReturn { clear(since: start) }
+  }
+
+  static func question(_ part: History.Part, pages: Int) -> (String, String) {
+    if part == .all { return ("Clear all history?", "This can't be undone. Saved videos stay, but start from the beginning again. Cookies stay too, so you stay signed in to sites.") }
+    return ("Clear the history from \(part.name)?", "This removes \(pages == 1 ? "the page" : "the \(pages.formatted()) pages") you last visited in that time, even if you had also been there earlier. It can't be undone. Older pages, cookies and your places in saved videos stay.")
+  }
+
+  /// Without a start, everything. The sites that may open tabs and the places in videos have no dates, so those go only with everything.
+  func clear(since start: Date?) {
+    browsers.flatMap(\.tabs).forEach { $0.isCleared = true }
+    SavedWindow.forget()
+    if let start { return History.shared.remove(since: start) }
     History.shared.removeAll()
     NewTabs.forget()
     VideoPlaces.clear()

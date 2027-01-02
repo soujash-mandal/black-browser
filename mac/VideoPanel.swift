@@ -166,13 +166,13 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
     }
     switch download.state {
     case .idle:
-      return [PanelRow("Download", symbol: "arrow.down.to.line", keys: "⌥D") { [weak download] in download?.look() }]
+      return [PanelRow("Download", symbol: "arrow.down.to.line", keys: "⌥D") { [weak download] in download?.look(picks: true) }]
     case .looking:
       return [PanelLine("Looking for qualities…", spins: true)]
     case .choices:
       return [PanelLine("Choose a quality", isHeading: true, buttons: [PanelButton("arrow.clockwise", "Check Again", size: 12) { [weak download] in download?.look() }])] + (download.info?.choices ?? []).map { choice in
         let size = choice.size.map(sizeText) ?? ""
-        let isSaved = item?.video.map { $0.isSound ? choice.isSound : !choice.isSound && $0.quality == "\(choice.quality)p" } == true
+        let isSaved = item?.video.map(choice.isQuality) == true
         let row = PanelRow(choice.name, symbol: isSaved ? "checkmark" : nil, tag: isSaved ? "Saved" : choice.isBest ? "Best for Mac" : "", isBest: choice.isBest, detail: size) { [weak self, weak download] in
           if isSaved || !(self?.button is DownloadButton) { self?.hide() } // The card shows the rest
           if !isSaved { download?.save(choice) }
@@ -197,7 +197,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
         + (video?.isSound == true ? [PanelRow("Download the video", symbol: "arrow.down.to.line") { [weak download] in download?.chooseAgain() }] : [])
     case .failed(let text, let needsInstall):
       let line = PanelLine(text, symbol: "exclamationmark.triangle.fill", color: .systemOrange, wraps: true)
-      let again = PanelRow("Try Again", symbol: "arrow.clockwise") { [weak download] in download?.look() }
+      let again = PanelRow("Try Again", symbol: "arrow.clockwise") { [weak download] in download?.look(picks: download?.picks == true) }
       let copy = PanelRow("Copy Command", symbol: "doc.on.doc") { [weak browser] in
         browser?.clipboard.clearContents()
         browser?.clipboard.setString(VideoDownload.command, forType: .string)
@@ -267,7 +267,7 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
       switch shownDownload?.state {
       case .idle where !isDone, .failed where !isDone:
         usesKeys = true
-        shownDownload?.look()
+        shownDownload?.look(picks: true)
       default: focusDownload()
       }
     }

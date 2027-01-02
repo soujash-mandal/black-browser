@@ -14,9 +14,10 @@ import WebKit
   var request: URLRequest? // The last one for the whole page
   var askedAgain = false
   var chosen: URL? // The address someone asked for, until its page arrives
-  var saved: SavedTab? // From before an update, until the tab is first selected
+  var saved: SavedTab? // From before the app quit, until the tab is first selected
   var opener: URL? // The page that opened this tab
   let opened = Date()
+  var isCleared = false // The history was cleared, so the pages to go back to are not written to a file any more
   var isAsked = false // Someone wanted this tab, or has used it
   var press: NewTabs.Press? // The last click on this page
   var triedTab: Date? // When the page last opened a tab, or tried to
@@ -69,6 +70,20 @@ private final class PageView: WKWebView, Painted {
   }
 }
 
+/// How large pages are in a new tab.
+@MainActor enum PageSize {
+  static let all = [0.9, 1, 1.25]
+  static let changed = Notification.Name("PageSizeChanged")
+
+  static var chosen: Double {
+    get { all.first { $0 == UserDefaults.standard.double(forKey: "pageSize") } ?? 1 }
+    set {
+      UserDefaults.standard.set(newValue, forKey: "pageSize")
+      NotificationCenter.default.post(name: changed, object: nil)
+    }
+  }
+}
+
 /// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab, Cmd+Option+Left and Right, and Cmd+1 to Cmd+9 before the page, which could keep them.
 final class BrowserWindow: NSWindow {
   private static let digits: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25, 83, 84, 85, 86, 87, 88, 89, 91, 92] // 1 to 9, also on the number pad
@@ -94,7 +109,8 @@ final class BrowserWindow: NSWindow {
   private var bookmarksPlace: NSTitlebarAccessoryViewController!
   private(set) var tabs: [Tab] = []
   private(set) var active: Tab!
-  var onClose: () -> Void = {}
+  var onClose: () -> Void = {}, onClosing: () -> Void = {} // After and before the tabs are gone
+  private var size = PageSize.chosen
   var clipboard = NSPasteboard.general
   static var dataStore = WKWebsiteDataStore.default()
   private lazy var panel = VideoPanel(self)
@@ -159,6 +175,7 @@ final class BrowserWindow: NSWindow {
     NotificationCenter.default.addObserver(self, selector: #selector(adsChanged), name: AdBlocker.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(searchEngineChanged), name: SearchEngine.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(showVideoTools), name: Collections.progress, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(pageSizeChanged), name: PageSize.changed, object: nil)
     newTab(nil)
   }
 
@@ -228,6 +245,7 @@ final class BrowserWindow: NSWindow {
     tab.download.browser = self
     tab.page.navigationDelegate = self
     tab.page.uiDelegate = self
+    tab.page.pageZoom = PageSize.chosen
     tab.page.frame = content.bounds
     tab.page.autoresizingMask = [.width, .height]
     content.addSubview(tab.page)
@@ -264,9 +282,9 @@ final class BrowserWindow: NSWindow {
     if !home.isHidden { home.logo.play() }
   }
 
-  /// Puts back the tabs from before an update. Each page loads when its tab is first selected.
+  /// Puts back the tabs from before the app quit. Each page loads when its tab is first selected.
   func restore(_ saved: SavedWindow, isFront: Bool) {
-    if let frame = saved.frame { window.setFrame(frame, display: true) }
+    if let frame = saved.frame, NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: 40, dy: 40).intersects(frame) }) { window.setFrame(frame, display: true) }
     for (index, old) in saved.tabs.enumerated() {
       if index > 0 { newTab(nil) }
       let tab = tabs[index]
@@ -688,7 +706,7 @@ final class BrowserWindow: NSWindow {
   private func openDownload(withKeys: Bool = false) {
     if closesPanel(row.download) { return }
     let item = downloaded, download = pageDownload
-    if case .idle = download.state, item == nil { download.look() }
+    if case .idle = download.state, item == nil { download.look(picks: true) }
     download.isSeen = true
     row.layoutSubtreeIfNeeded()
     panel.open(download, for: download.isAboutThisPage ? item ?? webPage.flatMap(Collections.shared.item) : nil, under: row.download, withKeys: withKeys)
@@ -724,7 +742,7 @@ final class BrowserWindow: NSWindow {
     case "download":
       guard tab.page.fullscreenState == .notInFullscreen, !panel.isOpen else { return } // The bar is not on screen then
       switch tab.download.state {
-      case .failed where downloaded == nil: tab.download.look()
+      case .failed where downloaded == nil: tab.download.look(picks: true)
       default: break
       }
       openDownload(withKeys: true)
@@ -758,7 +776,18 @@ final class BrowserWindow: NSWindow {
 
   @objc func zoomIn(_ sender: Any?) { if canZoom(1), let next = nextZoom(1) { active.page.pageZoom = next } }
   @objc func zoomOut(_ sender: Any?) { if canZoom(-1), let next = nextZoom(-1) { active.page.pageZoom = next } }
-  @objc func resetZoom(_ sender: Any?) { if hasZoom { active.page.pageZoom = 1 } }
+  @objc func resetZoom(_ sender: Any?) { if hasZoom { active.page.pageZoom = PageSize.chosen } }
+
+  /// A tab that has no web page yet gets the new size too, such as the one with the settings. The others stay as they are.
+  @objc private func pageSizeChanged() {
+    for tab in tabs where (tab.isEmpty || tab.ownPage != nil) && tab.page.pageZoom == size { tab.page.pageZoom = PageSize.chosen }
+    size = PageSize.chosen
+  }
+
+  private func showSizeState(_ item: NSMenuItem) -> Bool {
+    item.title = PageSize.chosen == 1 ? "Actual Size" : "Usual Size (\(Int(PageSize.chosen * 100))%)"
+    return hasZoom && zoom != PageSize.chosen
+  }
 
   @objc func goBack(_ sender: Any?) { if let player { player.goBack() } else { active.page.goBack() } }
   @objc func goForward(_ sender: Any?) { active.page.goForward() }
@@ -793,7 +822,7 @@ final class BrowserWindow: NSWindow {
     case #selector(toggleBookmarksBar): showBarState(item)
     case #selector(zoomIn): canZoom(1)
     case #selector(zoomOut): canZoom(-1)
-    case #selector(resetZoom): hasZoom && zoom != 1
+    case #selector(resetZoom): showSizeState(item)
     case #selector(toggleAds): showAdState(item)
     default: true
     }
@@ -983,6 +1012,7 @@ final class BrowserWindow: NSWindow {
   }
 
   func windowWillClose(_ notification: Notification) {
+    onClosing()
     suggestions.hide()
     panel.hide()
     for tab in tabs { tab.dismissSheet(); tab.watching = []; tab.own?.view.stop(); tab.page.removeFromSuperview() }

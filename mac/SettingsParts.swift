@@ -158,3 +158,132 @@ final class ToolList: BarView, TilePart {
     }
   }
 }
+
+// MARK: Controls
+
+/// A circle with its name. The chosen one has a thick blue ring.
+final class RadioButton: OptionButton {
+  private let name: NSAttributedString
+
+  override init(_ name: String, _ now: @escaping () -> Bool, _ pick: @escaping () -> Void) {
+    self.name = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.text])
+    super.init(name, now, pick)
+    layer?.cornerRadius = 6
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var fittingSize: NSSize { NSSize(width: 6 + 14 + 9 + ceil(name.size().width) + 8, height: Style.control) }
+
+  override func paint() {
+    super.paint()
+    layer?.backgroundColor = hovered ? Style.hover.cgColor : nil
+    layer?.borderWidth = focused ? 1 : 0
+    layer?.borderColor = Style.edge.cgColor
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let wide: CGFloat = isChosen ? 4.5 : 1.5
+    let ring = NSBezierPath(ovalIn: NSRect(x: 6, y: bounds.midY - 7, width: 14, height: 14).insetBy(dx: wide / 2, dy: wide / 2))
+    ring.lineWidth = wide
+    (isChosen ? Style.blue : Style.dim).setStroke()
+    ring.stroke()
+    name.draw(at: NSPoint(x: 29, y: ((bounds.height - name.size().height) / 2).rounded()))
+  }
+}
+
+final class SwitchButton: OptionButton {
+  override init(_ name: String, _ now: @escaping () -> Bool, _ pick: @escaping () -> Void) {
+    super.init(name, now, pick)
+    setAccessibilityRole(.checkBox)
+    setAccessibilitySubrole(.switch)
+    layer?.cornerRadius = 12
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var fittingSize: NSSize { NSSize(width: 38, height: 24) }
+
+  override func paint() {
+    super.paint()
+    layer?.borderWidth = focused ? 1 : 0
+    layer?.borderColor = Style.edge.cgColor
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let all = bounds.insetBy(dx: 2, dy: 2)
+    (isChosen ? Style.blue : Style.third).setFill()
+    NSBezierPath(roundedRect: all, xRadius: all.height / 2, yRadius: all.height / 2).fill()
+    NSColor.white.setFill()
+    NSBezierPath(ovalIn: NSRect(x: isChosen ? all.maxX - 18 : all.minX + 2, y: all.midY - 8, width: 16, height: 16)).fill()
+  }
+}
+
+/// Parts beside each other, or below each other when there is no room.
+final class PartRow: BarView, TilePart {
+  private let parts: [NSView]
+  init(_ parts: [NSView]) {
+    self.parts = parts
+    super.init()
+    parts.forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  private func places(_ width: CGFloat) -> [NSRect] {
+    let sizes = parts.map(\.fittingSize)
+    if sizes.map(\.width).reduce(CGFloat(parts.count - 1) * Style.gap, +) <= width {
+      let high = sizes.map(\.height).max() ?? 0
+      var x: CGFloat = 0
+      return sizes.map { size in
+        defer { x += size.width + Style.gap }
+        return NSRect(x: x, y: ((high - size.height) / 2).rounded(), width: size.width, height: size.height)
+      }
+    }
+    var y: CGFloat = 0
+    return sizes.map { size in
+      defer { y += size.height + Style.gap }
+      return NSRect(x: 0, y: y, width: min(width, size.width), height: size.height)
+    }
+  }
+  func height(_ width: CGFloat) -> CGFloat { places(width).map(\.maxY).max() ?? 0 }
+  override func layout() {
+    super.layout()
+    for (part, place) in zip(parts, places(bounds.width)) { part.frame = place }
+  }
+}
+
+final class RadioList: BarView, TilePart {
+  private let buttons: [RadioButton]
+  init(_ name: String, _ buttons: [RadioButton]) {
+    self.buttons = buttons
+    super.init()
+    buttons.forEach(addSubview)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.radioGroup)
+    setAccessibilityLabel(name)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+  func height(_ width: CGFloat) -> CGFloat { CGFloat(buttons.count) * Style.control }
+  override func layout() {
+    super.layout()
+    for (index, button) in buttons.enumerated() { button.frame = NSRect(origin: NSPoint(x: -6, y: CGFloat(index) * Style.control), size: button.fittingSize) }
+  }
+}
+
+/// What a switch is for, with the switch at the right.
+final class SwitchRow: BarView, TilePart {
+  private let text: NSTextField, button: SwitchButton
+  init(_ text: String, _ button: SwitchButton) {
+    self.text = label(text, 13, wraps: false)
+    self.button = button
+    super.init()
+    self.text.setAccessibilityElement(false) // The switch says it
+    [self.text, button].forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+  func height(_ width: CGFloat) -> CGFloat { 24 }
+  override func layout() {
+    super.layout()
+    button.frame = NSRect(x: bounds.width - 36, y: 0, width: 38, height: 24)
+    text.frame = NSRect(x: -2, y: 4, width: max(0, button.frame.minX - Style.gap), height: 16)
+  }
+}

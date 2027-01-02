@@ -36,13 +36,13 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | Cmd+Shift+D | Bookmark the page, or remove its bookmark |
 | Cmd+Shift+B | Hide or show the bookmarks bar |
 | Cmd+, | Settings |
-| Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its actual size |
+| Cmd+Plus, Cmd+Minus and Cmd+0 | Make the page larger, smaller or its usual size |
 | Cmd+Shift+C | Copy the page for an AI chat |
 | Ctrl+Cmd+F | Full screen |
 | Option+> and Option+< | Play the video faster or slower |
 | Option+0 | Normal video speed |
 | Option+P | Float the video on top, or put it back |
-| Option+D | Show the qualities to download |
+| Option+D | Show the qualities to download, or save the one chosen in Settings |
 
 The button with three dots at the top right has most of these in a menu, and opens the folder with your downloads.
 
@@ -55,6 +55,14 @@ The button with three dots at the top right has most of these in a menu, and ope
 - **Video tools:** if yt-dlp and ffmpeg, which downloads need, are on this Mac. If not, it has the command to install them.
 - **Downloads:** how much space they use, and which sites use the most.
 - **History:** how many pages it has, and a bar for each of the last seven days. Only the last visit to a page is kept, so each page counts once, on the day you last saw it.
+
+And these can be set there. Until you change them, the browser works as it always did:
+
+- **App opens with:** an empty tab, or your last tabs. Those are kept in a private file on your Mac when you quit, and only from the last window if you close the windows one by one. The file goes when the app opens again, when you turn this off, and when you clear the history.
+- **Page size:** 90%, 100% or 125% for new tabs. Cmd+0 goes back to it. Pages that are open keep their size.
+- **Video downloads:** ask each time, or save **Best for Mac**, **1080p** or **Sound Only** at once. If a video has no 1080p, you get the next one below it, or the smallest if all are larger. If there is no sound to save, the list shows.
+- **Bookmarks bar:** the same as Cmd+Shift+B.
+- **Sites that may open tabs:** the ones you allowed with **Open** (see [Ads](#ads)). **Stop** takes that back.
 
 ## Theme
 
@@ -74,6 +82,7 @@ The address bar suggests pages you have visited. Suggestions come only from your
 The last 10,000 pages are kept in one file on your Mac, `~/Library/Application Support/Simple Browser/history.json`.
 The small icons of those sites (at most 1,000) are kept next to it, in `icons`, and go when a site's last page is removed.
 You can remove single pages on the history page, or everything with **Clear History**. Cookies stay, so you stay signed in to sites.
+In Settings you can also clear only the last hour or today. That removes the pages you last visited in that time, also if you had been there earlier, as only the last visit is kept.
 
 ## Ads
 
@@ -84,7 +93,7 @@ On YouTube, a small script also takes the ads out of the videos. YouTube changes
 A page can't send you to a site that is known to be there only for ads, in the same tab or a new one. A short note says so, and you can still type the address yourself.
 The app knows these sites from EasyList and from [HaGeZi's Pop-Up Ads](https://github.com/hagezi/dns-blocklists), a public list that it downloads from GitHub. New ad sites appear every day, so some still get through.
 
-A page also can't open a new tab to another site unless you clicked a link that you can see. A note says which site it was, and **Open** opens it and lets that page do so from then on, until you clear the history.
+A page also can't open a new tab to another site unless you clicked a link that you can see. A note says which site it was, and **Open** opens it and lets that page do so from then on, until you clear all history or stop it in Settings.
 Windows to sign in or pay with well-known services, such as Google and PayPal, still open by themselves.
 
 If a site doesn't work, turn off **View > Block Ads on This Site**. That is remembered for the site.
@@ -95,7 +104,7 @@ Two buttons are for the video of a page. The one with a play symbol shows in the
 
 - **Speed:** from 0.25× to 3×. It stays for the next videos on the same page.
 - **Float on Top:** a small window that stays above other tabs and apps.
-- **Download:** shows the qualities that the video has, with their sizes. Click one to save it as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime.
+- **Download:** shows the qualities that the video has, with their sizes. Click one to save it as MP4, or **Sound only** as M4A. **Best for Mac** marks the largest one that plays in every Mac app: larger ones may not open in QuickTime. If you chose a quality in Settings, that one is saved without the list. **Replace Quality** still shows it.
 
 You can close the panel while a video is being saved. The panel shows how long it still takes, and the arrow button how far it is, then a green tick, or an orange dot if it didn't work.
 The tick stays on pages whose video is on your Mac. The panel then plays the video, shows it in Finder or replaces its quality, and doesn't download it a second time.
@@ -157,7 +166,7 @@ Pictures are described only by their labels, and the contents of embedded pages 
 
 ## Limits
 
-- Tabs are not kept when you quit, only when you update.
+- Tabs are not kept when you quit, only when you update, unless you choose **My last tabs** in Settings. They are not kept if the app crashes.
 - Closing the last window quits the app and stops any downloads.
 - Links that ask for a new window open in a new tab. Pages can't open one without a click.
 - Sites can't use the camera, microphone or location.

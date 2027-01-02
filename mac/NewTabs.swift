@@ -174,15 +174,26 @@ import WebKit
   // MARK: Sites that someone chose to open
 
   private static let key = "openedFromSites"
+  static let changed = Notification.Name("SitesThatOpenTabsChanged")
+
+  /// Each has a site, and the one that its pages may open.
+  static var pairs: [[String]] { (settings.stringArray(forKey: key) ?? []).map { $0.components(separatedBy: " ") }.filter { $0.count == 2 } }
+
+  static func forget(_ pair: [String]) { set(settings.stringArray(forKey: key)?.filter { $0 != pair.joined(separator: " ") }) }
+
+  private static func set(_ pairs: [String]?) {
+    settings.set(pairs, forKey: key) // Nothing takes it away
+    NotificationCenter.default.post(name: changed, object: nil)
+  }
 
   private static func isKnown(_ url: URL, from page: URL) -> Bool { settings.stringArray(forKey: key)?.contains(site(of: page) + " " + site(of: url)) == true }
 
   static func remember(_ url: URL, from page: URL) {
-    if !isKnown(url, from: page) { settings.set((settings.stringArray(forKey: key) ?? []) + [site(of: page) + " " + site(of: url)], forKey: key) }
+    if !isKnown(url, from: page) { set((settings.stringArray(forKey: key) ?? []) + [site(of: page) + " " + site(of: url)]) }
   }
 
   /// With the history, as it says where someone has been.
-  static func forget() { settings.removeObject(forKey: key) }
+  static func forget() { set(nil) }
 
   fileprivate static var noted: (host: String, at: Date)? // The note that is up
 }

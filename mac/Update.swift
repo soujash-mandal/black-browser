@@ -60,7 +60,7 @@ struct SavedTab: Codable {
   }
 }
 
-/// The windows, kept in a file from the moment the app quits for an update until the new one opens.
+/// The windows, kept in a file from the moment the app quits until it opens again: for an update, and always if someone wants their last tabs back.
 struct SavedWindow: Codable {
   var frame: CGRect? // None in full screen
   var isFullScreen = false
@@ -71,10 +71,25 @@ struct SavedWindow: Codable {
     isFullScreen = browser.window.styleMask.contains(.fullScreen)
     if !isFullScreen { frame = browser.window.frame }
     active = browser.tabs.firstIndex { $0 === browser.active } ?? 0
-    tabs = browser.tabs.map { $0.saved ?? SavedTab($0) }
+    tabs = browser.tabs.map { tab in
+      var saved = tab.saved ?? SavedTab(tab)
+      if tab.isCleared { saved.state = nil }
+      return saved
+    }
   }
 
   @MainActor private static var file: URL? { History.shared.folder?.appendingPathComponent("windows.json") }
+
+  /// Without this, the app opens with an empty tab, except after an update.
+  @MainActor static var opensLastTabs: Bool {
+    get { UserDefaults.standard.bool(forKey: "opensLastTabs") }
+    set {
+      UserDefaults.standard.set(newValue, forKey: "opensLastTabs")
+      if !newValue { forget() }
+    }
+  }
+
+  @MainActor static func forget() { if let file { try? FileManager.default.removeItem(at: file) } }
 
   /// The front window comes first.
   @MainActor static func save(_ browsers: [Browser]) -> Bool {
@@ -88,7 +103,7 @@ struct SavedWindow: Codable {
   /// Removes the file first, so nothing in it can keep the app from opening twice.
   @MainActor static func take() -> [SavedWindow] {
     guard let file, let data = try? Data(contentsOf: file) else { return [] }
-    try? FileManager.default.removeItem(at: file)
+    forget()
     return ((try? JSONDecoder().decode([SavedWindow].self, from: data)) ?? []).filter { !$0.tabs.isEmpty }
   }
 }

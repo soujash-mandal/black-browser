@@ -326,13 +326,13 @@ struct CollectionItem: Equatable, Sendable {
   // MARK: Downloads
 
   /// Looks for the qualities of a link's video, or goes on with what it is doing already.
-  func download(_ link: SavedLink, in browser: Browser) -> VideoDownload {
+  func download(_ link: SavedLink, in browser: Browser, picks: Bool = false) -> VideoDownload {
     let download = downloads[link.id] ?? VideoDownload()
     downloads[link.id] = download
     download.browser = browser
     download.link = link.id
     download.onChange = { NotificationCenter.default.post(name: Collections.progress, object: nil) }
-    if !download.isRunning { download.look() }
+    if !download.isRunning { download.look(picks: picks) }
     return download
   }
 
