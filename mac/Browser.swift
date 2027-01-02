@@ -307,6 +307,7 @@ final class BrowserWindow: NSWindow {
     AdBlocker.prepare(configuration.userContentController, for: nil)
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false // Only after a click
     configuration.preferences.isElementFullscreenEnabled = true // For videos
+    PageFullScreen.setUp
     let tab = Tab(configuration)
     tab.browser = self
     tab.download.browser = self
@@ -344,6 +345,7 @@ final class BrowserWindow: NSWindow {
     panel.hide()
     picker.hide()
     let old = active
+    if old !== tab, let full = old?.page.window, full !== window { full.cancelOperation(nil) } // Or its video stays over this tab
     active = tab
     Plugins.selected(tab, after: old)
     suggestions.hide()

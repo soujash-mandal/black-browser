@@ -26,7 +26,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 ## Design decisions
 
 - Keep the flow simple: no questions or pop-ups while downloading, and a failure is one short line.
-- Use macOS's own window buttons and full screen, not imitations. The window buttons never hide.
+- Use macOS's own window buttons and full screen for the browser's window, not imitations. The window buttons never hide.
 - The top bar is one piece: one spacing unit, and one background in the page's colour (`BarColor`), also where the tabs are at another side. Glass that shows the desktop was tried, and the owner didn't want the wallpaper's colours there. Nor are there lines between the bars and the page: they blend together. The selected tab, the address and the groups of buttons beside it are pieces of Liquid Glass, with round ends for all but the tab, as in Apple Music. At the left or right, all tabs are on one such piece instead. The owner asked for that. Back and Forward have the exact measures of those in Finder, and the address row is as high as Finder's toolbar.
 - The tabs can be at any side of the window (`TabPosition`). Away from the top they are in `WindowContent`, and the address row takes their place in `TitleBar`.
 - The browser's own pages (history, collections, extensions, settings) open in their own tab at `simple-browser://`, never over a web page.
@@ -34,6 +34,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 - Address suggestions come only from the local history, never from the network.
 - The new tab page shows only shortcuts that the person added. Never add sites by itself.
 - Shortcut folders look like those in the App Library of an iPhone, and open on glass over the page, not as a page. The owner asked for both.
+- A video in a page fills the screen in place, not in a desktop (Space) of its own, as macOS slides over to that. The owner asked for no slide. `PageFullScreen.swift` does it, with methods of WebKit's window that are not public.
 - The video player has its own controls. Apple's were tried and rejected.
 - A folder in Collections only sorts pages. The files stay in `~/Movies/Simple Browser/<site>/`.
 - Downloads don't pass the person's cookies to yt-dlp. Ask before changing that.
@@ -42,6 +43,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 ## Traps
 
 - WebKit refuses a whole blocking list for one rule it can't read, so `FilterList.swift` leaves out anything unusual.
+- macOS can mark WebKit's full screen window with `NSWindow.StyleMask.fullScreen` by itself. Taking that mark away, or adding it, crashes the app.
 - WebKit can hand over a response without a status or type. That is not a download.
 - Some MP4 files look twice as long in Apple's player. `VideoRepair.swift` explains why.
 
