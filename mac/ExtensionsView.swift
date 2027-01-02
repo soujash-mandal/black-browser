@@ -32,7 +32,7 @@ final class ExtensionsView: BarView, OwnView {
   override func mouseDown(with event: NSEvent) {} // Nothing gets through to the page below
   override func viewDidUnhide() { super.viewDidUnhide(); refresh() }
 
-  func focus() { window?.makeFirstResponder(find) }
+  func focus() { layoutSubtreeIfNeeded(); scroll.focus(([find, add] + cards.flatMap(\.controls)).first { !$0.visibleRect.isEmpty } ?? find) }
   func stop() {}
 
   @objc func refresh() {
@@ -48,8 +48,10 @@ final class ExtensionsView: BarView, OwnView {
     empty.isHidden = !cards.isEmpty
     let controls: [NSControl] = [find, add] + cards.flatMap(\.controls)
     for (control, next) in zip(controls, controls.dropFirst() + controls.prefix(1)) { control.nextKeyView = next }
-    if let place { window?.makeFirstResponder(controls[min(place + 2, controls.count - 1)]) } // The one that took its place
     needsLayout = true
+    guard let place else { return }
+    layoutSubtreeIfNeeded()
+    scroll.focus(controls[min(place + 2, controls.count - 1)]) // The one that took its place
   }
 
   override func layout() {

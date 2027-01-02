@@ -75,7 +75,7 @@ final class SettingsView: BarView, OwnView {
     clock = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } } // Nothing tells when a new version is there
   }
 
-  func focus() { window?.makeFirstResponder(theme) }
+  func focus() { layoutSubtreeIfNeeded(); scroll.focus(controls.first { !$0.visibleRect.isEmpty } ?? theme) } // Not always the top, as it may be scrolled from before
   func stop() { clock?.invalidate() }
 
   @objc func refresh() {
@@ -99,10 +99,7 @@ final class SettingsView: BarView, OwnView {
     needsLayout = true
     guard let place else { return }
     layoutSubtreeIfNeeded()
-    let seen = scroll.contentView.bounds.origin
-    window?.makeFirstResponder(controls[min(place, controls.count - 1)]) // The one that took its place
-    scroll.contentView.scroll(to: seen) // It may be far from what the person looks at now
-    scroll.reflectScrolledClipView(scroll.contentView)
+    scroll.focus(controls[min(place, controls.count - 1)]) // The one that took its place
   }
 
   /// Away from the screen's thread, as there can be many files.
@@ -450,6 +447,16 @@ private final class AboutRow: BarView, TilePart {
 }
 
 // MARK: Controls
+
+extension NSScrollView {
+  /// Gives the keys to a control in it, which may be far from what the person looks at, so the page stays where it is.
+  func focus(_ control: NSControl) {
+    let seen = contentView.bounds.origin
+    window?.makeFirstResponder(control)
+    contentView.scroll(to: seen)
+    reflectScrolledClipView(contentView)
+  }
+}
 
 extension NSControl {
   /// With some space around it. A click leaves the page where it is, as the control is on screen already.
