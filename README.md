@@ -103,7 +103,7 @@ If a site doesn't work, turn off **View > Block Ads on This Site**. That is reme
 
 ## Extensions
 
-Extensions made for Chrome or Safari work here too. They need macOS 15.4 or newer. Click the puzzle piece in the top bar, then **Find Extensions**, to open the Chrome Web Store. On an extension's page there, click **Add to Simple Browser**, on the page or beside the address. **Add From a File…**, on the extensions page, takes an extension's folder, the one with `manifest.json` in it, or its ZIP file. The app first says which sites the extension can read and change, and what else it can do. Add only extensions that you trust.
+Extensions made for Chrome or Safari work here too. They need macOS 15.4 or newer. Click the puzzle piece in the top bar, then **Find Extensions**, to open the Chrome Web Store. On an extension's page there, click **Add to Simple Browser**. **Add From a File…**, on the extensions page, takes an extension's folder, the one with `manifest.json` in it, or its ZIP file. The app first says which sites the extension can read and change, and what else it can do. Add only extensions that you trust.
 
 - Its button shows beside the address. The puzzle piece has a list of all of them, also those without room in a narrow window. The menu with three dots has the same list, under **Extensions**. What an extension adds to the right-click menu shows there too.
 - **Manage Extensions**, under the puzzle piece, shows them in a tab of their own, at `simple-browser://extensions`, with what each one is and where it works. There you can turn an extension off, open its options, or remove it with all that it saved. Pages that are open change when you reload them. Turning it off also closes its own tabs, and turning it on again can take a few seconds.
@@ -131,7 +131,7 @@ Save only videos that you have the right to save.
 
 ## Bookmarks
 
-Click the star at the right of the address to keep a page in the bar below it. Click the star again to remove it. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark. **Cmd+Shift+B** hides it in every window, and shows it again.
+Click the bookmark button at the left of the address to keep a page in the bar below it. Click it again to remove it. In a narrow window, it is in the menu with three dots. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark. **Cmd+Shift+B** hides it in every window, and shows it again.
 
 Drag a bookmark to put it somewhere else in the bar. Click it to open the page, or Cmd+click to open it in a new tab. Right-click it to rename or remove it. With many bookmarks the names get shorter, and those that don't fit are behind the arrows at the end. The list is kept in a file on this Mac.
 

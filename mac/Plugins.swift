@@ -67,7 +67,7 @@ struct PluginFace {
   }
 
   /// What its button says, and if it can be clicked.
-  static func storeButton(for tab: Tab) -> (title: String, isEnabled: Bool)? {
+  private static func storeButton(for tab: Tab) -> (title: String, isEnabled: Bool)? {
     guard #available(macOS 15.4, *), tab.own == nil, let id = storeID(tab.page.url) else { return nil }
     if PluginHost.shared.adding.contains(id) { return ("Adding…", false) }
     return all.contains { $0.store == id } ? ("Added", false) : ("Add to Simple Browser", true)
@@ -75,7 +75,7 @@ struct PluginFace {
 
   private static let world = WKContentWorld.world(name: "store") // Pages can't see or change what runs in here
 
-  /// The store turns its own button off outside Chrome, so one that works takes its place. The one beside the address stays, for when the store changes its pages.
+  /// The store turns its own button off outside Chrome, so one that works takes its place.
   static let script = WKUserScript(source: #"""
     if (location.host === 'chromewebstore.google.com') {
       let state, theirs, ours, asked;

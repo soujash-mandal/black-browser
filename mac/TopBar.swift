@@ -933,11 +933,10 @@ final class AddressRow: BarView {
   let menuButton, pluginsButton: OpenerButton
   let update: UpdateButton
   private let plate = ColorView(Style.accentPlate) // Behind Update and the menu's button, which are one while there is an update
-  let video: OpenerButton, download: DownloadButton, save, collection, star: IconButton
-  private var wanted: [IconButton] = [] // Those that the page has a use for
+  let video: OpenerButton, download: DownloadButton, save, collection, bookmark: IconButton
+  private var hasVideo = false
   var start = Style.gap { didSet { needsLayout = true } } // Further in when the window buttons are beside it
   private var plugins: [PluginButton] = []
-  private(set) var store: TextButton? // Adds the extension that a page of the Chrome Web Store is about
   let field = BarView(Style.field)
   let under = BarView(Style.under) // Not while the bookmarks are below
   let icon: NSImageView = FieldIcon() // The site's or the search engine's, at the start of the field
@@ -956,7 +955,7 @@ final class AddressRow: BarView {
     download = DownloadButton(browser, #selector(Browser.openDownload(_:)))
     save = IconButton("plus.circle", "Save to Collection (⌘D)", browser, #selector(Browser.savePage(_:)))
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
-    star = IconButton("star", "Bookmark This Page (⇧⌘D)", browser, #selector(Browser.toggleBookmark(_:)))
+    bookmark = IconButton("bookmark", "Bookmark This Page (⇧⌘D)", browser, #selector(Browser.toggleBookmark(_:)))
     super.init(Style.front)
     for plate in [field, plate] { plate.layer?.cornerRadius = Style.radius }
     showEngine()
@@ -976,8 +975,8 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    [video, star].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, home, field, video, star, pluginsButton, download, save, collection, plate, update, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    video.contentTintColor = Style.dim
+    [back, forward, reload, home, bookmark, field, video, pluginsButton, download, save, collection, plate, update, menuButton, under].forEach(addSubview) // The video's button lies on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -992,8 +991,8 @@ final class AddressRow: BarView {
   }
 
   func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?, isMarked: Bool) {
-    let new = [(self.video as IconButton, video), (star, save)].filter(\.1).map(\.0)
-    if new != wanted { wanted = new; needsLayout = true }
+    if video != hasVideo { hasVideo = video; needsLayout = true }
+    bookmark.isEnabled = save
     self.save.isEnabled = save // They stay in their places, so the address doesn't change its width from page to page
     self.download.isEnabled = download
     let label = isSaved ? "Saved to Collection (⌘D)" : "Save to Collection (⌘D)"
@@ -1004,10 +1003,11 @@ final class AddressRow: BarView {
       self.save.setAccessibilityLabel(label)
     }
     let mark = isMarked ? "Remove Bookmark (⇧⌘D)" : "Bookmark This Page (⇧⌘D)"
-    if star.toolTip != mark {
-      star.toolTip = mark
-      star.image = NSImage(systemSymbolName: isMarked ? "star.fill" : "star", accessibilityDescription: mark)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
-      star.setAccessibilityLabel(mark)
+    if bookmark.toolTip != mark {
+      bookmark.toolTip = mark
+      bookmark.image = NSImage(systemSymbolName: isMarked ? "bookmark.fill" : "bookmark", accessibilityDescription: mark)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+      bookmark.contentTintColor = isMarked ? Style.accent : Style.text
+      bookmark.setAccessibilityLabel(mark)
     }
     self.collection.toolTip = collection.map { "Go to \($0) in Collections" } ?? "Collections (⌘J)"
     self.collection.setAccessibilityLabel(self.collection.toolTip)
@@ -1021,15 +1021,6 @@ final class AddressRow: BarView {
       needsLayout = true
     }
     for (button, face) in zip(plugins, faces) { button.show(face) }
-  }
-
-  func showStore(_ new: (title: String, isEnabled: Bool)?) {
-    guard new?.title != store?.title else { return }
-    store?.removeFromSuperview()
-    store = new.map { new in TextButton(new.title) { [weak self] in if let browser = self?.address.target as? Browser { Plugins.addFromStore(in: browser) } } }
-    store?.isEnabled = new?.isEnabled == true
-    if let store { addSubview(store) }
-    needsLayout = true
   }
 
   /// Its own, or the one for the menu that has it.
@@ -1053,6 +1044,11 @@ final class AddressRow: BarView {
       button.frame.origin = NSPoint(x: x, y: top)
       x += Style.control + Style.tight
     }
+    bookmark.isHidden = bounds.width - start < 490
+    if !bookmark.isHidden {
+      bookmark.frame.origin = NSPoint(x: x, y: top)
+      x += Style.control + Style.tight
+    }
     x += Style.gap - Style.tight
     menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: top)
     let height = address.intrinsicContentSize.height
@@ -1073,14 +1069,6 @@ final class AddressRow: BarView {
       next -= Style.tight + Style.control
       pluginsButton.frame.origin = NSPoint(x: next, y: top)
     }
-    if let store {
-      let wide = store.fittingSize.width
-      store.isHidden = next - wide - 2 * Style.gap - x < 160
-      if !store.isHidden {
-        next -= Style.gap + wide
-        store.frame = NSRect(x: next, y: top, width: wide, height: Style.control)
-      }
-    }
     let fits = max(0, Int((next - Style.gap - x - 240) / (Style.control + Style.tight)))
     for (index, button) in plugins.enumerated().reversed() { // The first ones keep their places
       button.isHidden = index >= fits
@@ -1089,15 +1077,9 @@ final class AddressRow: BarView {
       button.frame.origin = NSPoint(x: next, y: top)
     }
     let end = next - Style.gap
-    var right = end
-    let count = max(0, Int((end - x - 160) / Style.control))
-    let shown = [star, video].filter(wanted.contains).prefix(count)
-    for button in [star, video] {
-      button.isHidden = !shown.contains(button)
-      if button.isHidden { continue }
-      button.frame.origin = NSPoint(x: right - Style.control, y: top)
-      right -= Style.control
-    }
+    video.isHidden = !hasVideo || end - x < 160 + Style.control
+    video.frame.origin = NSPoint(x: end - Style.control, y: top)
+    let right = video.isHidden ? end : video.frame.minX
     field.frame = NSRect(x: x, y: top, width: max(0, end - x), height: Style.control)
     icon.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16)
     let text = icon.frame.maxX + Style.gap

@@ -482,7 +482,6 @@ final class BrowserWindow: NSWindow {
   @objc func showPlugins() {
     guard let active else { return }
     row.showPlugins(Plugins.faces(for: active))
-    row.showStore(Plugins.storeButton(for: active))
     Plugins.showStoreButton(in: active)
   }
   @objc func openPlugins(_ sender: Any?) {

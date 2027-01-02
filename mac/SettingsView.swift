@@ -171,7 +171,7 @@ final class SettingsView: BarView, OwnView {
       SettingsTile("App opens with", "macwindow", 1, [RadioList("App opens with", starts)]),
       SettingsTile("Page size", "textformat.size", 1, [bigNumber("\(Int(state.size * 100))%"), label("in new tabs, and with Cmd+0", 12, color: Style.dim)], end: sizes),
       SettingsTile("Video downloads", "film", 2, [label(quality, 13)] + (state.quality == .ask ? [] : [label("Replace Quality still shows the whole list for a saved video.", 12, color: Style.dim)]), end: qualities),
-      SettingsTile("Bookmarks bar", "star", 2, [SwitchRow("Show it below the address", bar)], end: label(state.hasBookmarks ? "The same as Cmd+Shift+B." : "It shows once you have a bookmark. Click the star in the address bar to add one.", 12, color: Style.dim)),
+      SettingsTile("Bookmarks bar", "bookmark", 2, [SwitchRow("Show it below the address", bar)], end: label(state.hasBookmarks ? "The same as Cmd+Shift+B." : "It shows once you have a bookmark. Click the bookmark button beside the address to add one.", 12, color: Style.dim)),
       SettingsTile("Sites that may open tabs", "plus.square.on.square", 2, state.pairs.isEmpty ? [label("You haven't allowed any site to open another one.", 13)] : [SiteList(zip(state.pairs, stops).map { ($0[0], "May open tabs to \($0[1])", $1) })],
                    end: label("When a new tab is stopped, Open in the note allows it from then on.", 12, color: Style.dim)),
       SettingsTile("New tab", "sparkles", 2, [PictureRow("Background of a new tab", zip(backdrops, Backdrop.allCases).map { ($0, $1.title) })]),

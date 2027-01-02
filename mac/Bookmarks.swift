@@ -294,7 +294,7 @@ extension Browser {
   }
 
   @objc func toggleBookmarksBar(_ sender: Any?) {
-    if Bookmarks.shared.all.isEmpty { return showNote("No bookmarks yet. Click the star to add a page.") }
+    if Bookmarks.shared.all.isEmpty { return showNote("No bookmarks yet. Click the bookmark button beside the address to add a page.") }
     Bookmarks.hidesBar.toggle()
   }
 
