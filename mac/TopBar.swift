@@ -702,7 +702,7 @@ final class WindowContent: BarView {
     if position != .top {
       let side: CGRectEdge = position == .left ? .minXEdge : position == .right ? .maxXEdge : .maxYEdge
       (tabs, rest) = bounds.divided(atDistance: size, from: side)
-      strip.frame = position.isSide ? NSRect(x: tabs.minX + Style.gap, y: 0, width: tabs.width - 2 * Style.gap, height: max(0, tabs.height - Style.gap)) : tabs
+      strip.frame = position.isSide ? NSRect(x: tabs.minX + Style.gap, y: Style.gap, width: tabs.width - 2 * Style.gap, height: max(0, tabs.height - 2 * Style.gap)) : tabs
       handle.frame = NSRect(x: position == .left ? strip.frame.maxX : tabs.minX, y: 0, width: Style.gap, height: tabs.height) // Beside the page, which has cursors of its own
     }
     if page.frame != rest { page.frame = rest }
@@ -787,7 +787,10 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   private func showMain() {
     stain.isHidden = !isSide || main == nil
     stain.color = BarColor.fit(main)
+    let look = main.flatMap { isSide && BarColor.isDeep($0) ? NSAppearance(named: .darkAqua) : nil } // Light names in the light theme too
+    for part in [base, row, plus, field, none] { part.appearance = look } // Not what is around the island
   }
+  private let base = BarView() // The glass and its colour. It cuts off the shadow of the glass, which would end in a hard line at the page
   private let island = glassPlate(Style.island, movesWindow: true) // Behind them all at a side
   private let stain = BarView() // Behind that, in the site's colour. A tint of the glass itself turns grey in a window that is not in front
   // At a side, above the tabs
@@ -802,11 +805,14 @@ final class TabStrip: BarView, NSTextFieldDelegate {
     row.clipsToBounds = true
     island.isHidden = true
     stain.isHidden = true
-    stain.layer?.cornerRadius = Style.island
+    base.layer?.cornerRadius = Style.island
+    base.clipsToBounds = true
     for plate in [stain, island] {
       plate.autoresizingMask = [.width, .height]
-      addSubview(plate)
+      base.addSubview(plate)
     }
+    base.autoresizingMask = [.width, .height]
+    addSubview(base)
     addSubview(row)
     addSubview(plus)
     field.layer?.cornerRadius = Style.radius

@@ -6,14 +6,18 @@ enum BarColor {
   /// Nothing for the app's own pages.
   static func fit(_ color: NSColor?) -> NSColor {
     guard let color = color?.usingColorSpace(.sRGB) else { return Style.ground }
-    return Style.color(shade(color, to: .black) { isReadable(0.9, 7.5, on: $0) }, shade(color, to: .white) { isReadable(0.28, 5.5, on: $0) })
+    return Style.color(shade(color, step(color, dark: true), .black), shade(color, step(color, dark: false), .white))
   }
+  /// If light names suit the colour better than dark ones, as on red: with dark names it would have to turn pink.
+  static func isDeep(_ color: NSColor) -> Bool { step(color, dark: true) <= step(color, dark: false) }
 
+  /// How many twentieths darker or lighter it has to be for the names.
+  private static func step(_ color: NSColor, dark: Bool) -> Int {
+    (0...20).first { color.blended(withFraction: CGFloat($0) / 20, of: dark ? .black : .white).map { isReadable(dark ? 0.9 : 0.28, dark ? 7.5 : 5.5, on: $0) } ?? false } ?? 20
+  }
   /// Without a colour of its own, such as white in the dark theme, it is the theme's. A grey in between would fit neither.
-  private static func shade(_ color: NSColor, to end: NSColor, until isRight: (NSColor) -> Bool) -> NSColor {
-    if isRight(color) { return color }
-    guard color.saturationComponent > 0.2 else { return Style.ground }
-    return (1...20).lazy.compactMap { color.blended(withFraction: CGFloat($0) / 20, of: end) }.first(where: isRight) ?? Style.ground
+  private static func shade(_ color: NSColor, _ step: Int, _ end: NSColor) -> NSColor {
+    step == 0 || color.saturationComponent > 0.2 ? color.blended(withFraction: CGFloat(step) / 20, of: end) ?? Style.ground : Style.ground
   }
 
   /// For names in this grey, as in `Style.onGlass`. Glass takes some of the contrast away, most of all from a dark colour.
