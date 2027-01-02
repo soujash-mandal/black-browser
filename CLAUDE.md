@@ -27,7 +27,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 
 - Keep the flow simple: no questions or pop-ups while downloading, and a failure is one short line.
 - Use macOS's own window buttons and full screen, not imitations. The window buttons never hide.
-- The top bar is one piece: a shared background and one spacing unit.
+- The top bar is one piece: one spacing unit, and a shared background for all but the tabs. Those are on glass (`StripGlass`), at every side, and the selected one is a piece of Liquid Glass. The owner asked for that.
 - The tabs can be at any side of the window (`TabPosition`). Away from the top they are in `WindowContent`, and the address row takes their place in `TitleBar`.
 - The browser's own pages (history, collections, extensions, settings) open in their own tab at `simple-browser://`, never over a web page.
 - Address suggestions come only from the local history, never from the network.

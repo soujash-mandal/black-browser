@@ -10,6 +10,8 @@ enum Style {
 
   // Each colour is for dark, then for light. They follow the view they are drawn in.
   static let strip = color(gray(0.09), hex(0xe4e4e6)) // Behind the tabs
+  static let glassTint = color(NSColor(white: 0.09, alpha: 0.6), NSColor(white: 0.93, alpha: 0.6)) // Over what shows through there
+  static let onGlass = color(gray(0.78), hex(0x48484c)) // The names there. Stronger than dim, as a white or black desktop can be behind it
   static let front = color(gray(0.18), hex(0xfbfbfc)) // The selected tab and the address row, so they read as one piece. Also what comes over a page
   static let field = color(gray(0.09), hex(0xebebed)) // The address
   static let page = color(gray(0.09), .white) // The app's own pages
@@ -320,7 +322,7 @@ final class UpdateButton: IconButton {
 
 /// A plus after the last tab. At a side it is a row as wide as the tabs, with its name, and its key under the mouse.
 final class NewTabButton: IconButton {
-  private let icon = NSImageView(), name = label("New Tab", 12, wraps: false), key = label("⌘T", 12, color: Style.dim, wraps: false)
+  private let icon = NSImageView(), name = label("New Tab", 12, wraps: false), key = label("⌘T", 12, color: Style.onGlass, wraps: false)
   var isRow = false {
     didSet {
       imagePosition = isRow ? .noImage : .imageOnly
@@ -344,7 +346,7 @@ final class NewTabButton: IconButton {
     super.paint()
     [icon, name].forEach { $0.isHidden = !isRow }
     key.isHidden = !isRow || !hovered
-    name.textColor = hovered ? Style.text : Style.dim // As in the tabs
+    name.textColor = hovered ? Style.text : Style.onGlass // As in the tabs
     icon.contentTintColor = name.textColor
   }
 
@@ -427,6 +429,29 @@ private final class CloseButton: IconButton {
   }
 }
 
+/// Behind the tabs: what is behind the window shows through, blurred. macOS makes it solid for people who turned transparency off.
+private final class StripGlass: NSVisualEffectView {
+  private let tint = ColorView(Style.glassTint) // So the names stay readable on any desktop picture
+
+  init() {
+    super.init(frame: .zero)
+    material = .fullScreenUI // The clearest of those that keep the colours
+    blendingMode = .behindWindow
+    state = .active // Also while another app is in front
+    autoresizingMask = [.width, .height]
+    tint.autoresizingMask = [.width, .height]
+    addSubview(tint)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { true }
+}
+
+#if compiler(>=6.2) // Older versions of Xcode don't know it
+@available(macOS 26, *) private final class TabGlass: NSGlassEffectView {
+  override var mouseDownCanMoveWindow: Bool { false }
+}
+#endif
+
 final class TabView: BarView {
   let title = NSTextField(labelWithString: "New Tab")
   let icon = NSImageView()
@@ -444,14 +469,22 @@ final class TabView: BarView {
   static let least: CGFloat = 36 // Room for the icon
   static let leastSelected: CGFloat = 64 // And for the close button
   private static let gap = Style.gap / 2 // All around what lights up under the mouse, the same as above the selected tab
-  private let shape = CAShapeLayer() // Behind the selected tab
+  private let plate: NSView = { // Behind the selected tab
+    #if compiler(>=6.2)
+    if #available(macOS 26, *) {
+      let glass = TabGlass()
+      glass.cornerRadius = Style.radius
+      return glass
+    }
+    #endif
+    let plate = ColorView(Style.front)
+    plate.layer?.cornerRadius = Style.radius
+    return plate
+  }()
   private let inside = NSView() // For the mouse. The tab itself can't clip, because of its curves, and then macOS takes the whole window for its visible part
 
   init() {
     super.init()
-    shape.actions = ["hidden": NSNull(), "path": NSNull()] // At once, without a fade
-    layer?.insertSublayer(shape, at: 0)
-    repaint()
     title.font = .systemFont(ofSize: 12)
     title.lineBreakMode = .byTruncatingTail
     close = CloseButton("xmark", "Close Tab", self, #selector(closeClicked), size: 9)
@@ -460,7 +493,7 @@ final class TabView: BarView {
     sound.isHidden = true
     inside.clipsToBounds = true
     inside.autoresizingMask = [.width, .height]
-    [inside, icon, title, sound, close, line].forEach(addSubview)
+    [plate, inside, icon, title, sound, close, line].forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.radioButton)
     inside.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
@@ -484,9 +517,9 @@ final class TabView: BarView {
 
   /// Only the selected tab and the one under the mouse can be closed, so the others have more room for their names.
   private func showState() {
-    title.textColor = selected || hovered ? Style.text : Style.dim
+    title.textColor = selected || hovered ? Style.text : Style.onGlass
     close.contentTintColor = title.textColor
-    shape.isHidden = !selected
+    plate.isHidden = !selected
     needsLayout = true
     needsDisplay = true
   }
@@ -518,7 +551,7 @@ final class TabView: BarView {
     title.frame = NSRect(x: left, y: middle - height / 2, width: max(0, right - left), height: height)
     title.isHidden = isSmall || title.frame.width < 12 // Not half a letter
     line.frame = position.isSide ? .zero : NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
-    shape.path = outline()
+    plate.frame = box
   }
 
   override func draw(_ dirtyRect: NSRect) {
@@ -529,28 +562,11 @@ final class TabView: BarView {
 
   private var position: TabPosition { strip?.position ?? .top }
 
-  /// What lights up under the mouse. Away from the top, the selected tab has this form too, as there is no address row for it to flow into.
+  /// What lights up under the mouse, and the glass of the selected tab.
   private var box: NSRect {
     if position.isSide { return bounds.insetBy(dx: Style.gap, dy: 1) }
     let end = line.isHidden ? bounds.width : bounds.width - 1
     return NSRect(x: TabView.gap, y: TabView.gap - frame.minY, width: max(0, end - 2 * TabView.gap), height: Style.stripHeight - 2 * TabView.gap)
-  }
-
-  override func paint() {
-    super.paint()
-    shape.fillColor = Style.front.cgColor
-  }
-
-  /// Round at the top. At the bottom it curves outwards, past its own sides, so it flows into the address row.
-  private func outline() -> CGPath {
-    if position != .top { return CGPath(roundedRect: box, cornerWidth: Style.radius, cornerHeight: Style.radius, transform: nil) }
-    let path = CGMutablePath(), round = Style.radius, right = bounds.width, end = bounds.height
-    let corners = [(-round, end), (0, end), (0, 0), (right, 0), (right, end), (right + round, end)].map { CGPoint(x: $0.0, y: $0.1) }
-    path.move(to: corners[0])
-    for (corner, next) in zip(corners.dropFirst(), corners.dropFirst(2)) { path.addArc(tangent1End: corner, tangent2End: next, radius: round) }
-    path.addLine(to: corners[5])
-    path.closeSubpath()
-    return path
   }
 
   override var mouseDownCanMoveWindow: Bool { false }
@@ -626,30 +642,77 @@ final class WindowContent: BarView {
   let page: NSView
   private let strip: TabStrip
   private let edge = BarView(Style.divider) // In dark, the tabs and an empty tab have one colour
+  private let handle = WidthHandle()
 
   init(_ page: NSView, _ strip: TabStrip) {
     self.page = page
     self.strip = strip
     super.init(Style.strip)
-    [page, edge].forEach(addSubview)
+    [page, edge, handle].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
 
   override func layout() {
     super.layout()
     let position = strip.superview === self ? strip.position : .top
-    let size = position.isSide ? (bounds.width < 700 ? 130 : 210) : Style.stripHeight
+    let size = position.isSide ? WidthHandle.width(in: bounds.width) : Style.stripHeight
     var tabs = NSRect.zero, line = NSRect.zero, rest = bounds
     edge.isHidden = position == .top
+    handle.isHidden = !position.isSide
     if position != .top {
       let side: CGRectEdge = position == .left ? .minXEdge : position == .right ? .maxXEdge : .maxYEdge
       (tabs, rest) = bounds.divided(atDistance: size, from: side)
       (line, rest) = rest.divided(atDistance: 1, from: side)
       strip.frame = tabs
       edge.frame = line
+      handle.frame = position == .left ? NSRect(x: line.maxX - 7, y: 0, width: 7, height: line.height) : NSRect(x: line.minX, y: 0, width: 7, height: line.height) // Beside the page, which has cursors of its own
     }
     if page.frame != rest { page.frame = rest }
   }
+}
+
+/// Between the page and the tabs at a side. Dragging it makes the tabs wider or narrower in all windows, and a double click gives them their first width back.
+final class WidthHandle: BarView {
+  private static let key = "sideTabsWidth", least: CGFloat = 130, most: CGFloat = 480
+  private var grip: CGFloat = 0 // How far from the edge of the tabs the mouse took it
+
+  /// The chosen one, as far as it leaves room for the page.
+  static func width(in room: CGFloat) -> CGFloat {
+    let chosen = CGFloat(UserDefaults.standard.double(forKey: key))
+    return chosen == 0 ? (room < 700 ? least : 210) : max(least, min(chosen, most, room - 320)).rounded()
+  }
+  private static func choose(_ width: CGFloat?) {
+    if let width { UserDefaults.standard.set(Double(max(least, min(width, most)).rounded()), forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+    for window in NSApp.windows { (window.contentView as? WindowContent)?.needsLayout = true }
+  }
+
+  init() {
+    super.init()
+    toolTip = "Drag to resize the tabs"
+    setAccessibilityElement(true)
+    setAccessibilityRole(.splitter)
+    setAccessibilityLabel("Width of the tabs")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override var mouseDownCanMoveWindow: Bool { false }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+
+  private var now: CGFloat { WidthHandle.width(in: superview?.bounds.width ?? 0) }
+  private func width(at event: NSEvent) -> CGFloat {
+    guard let all = superview else { return 0 }
+    let x = all.convert(event.locationInWindow, from: nil).x
+    return TabPosition.chosen == .left ? x : all.bounds.width - x
+  }
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2 { WidthHandle.choose(nil) }
+    grip = width(at: event) - now
+  }
+  override func mouseDragged(with event: NSEvent) { WidthHandle.choose(width(at: event) - grip) }
+  override func accessibilityValue() -> Any? { now }
+  override func accessibilityPerformIncrement() -> Bool { WidthHandle.choose(now + 20); return true }
+  override func accessibilityPerformDecrement() -> Bool { WidthHandle.choose(now - 20); return true }
 }
 
 /// The row of tabs. At the top it fills the title bar, and at a side the tabs are below each other.
@@ -680,25 +743,26 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   let plus: NewTabButton
   // At a side, above the tabs
   let search = NSTextField()
-  private let field = BarView(Style.field), glass = FieldIcon(), none = label("No tabs found", 12, color: Style.dim, wraps: false)
+  private let field = BarView(Style.hover), glass = FieldIcon(), none = label("No tabs found", 12, color: Style.onGlass, wraps: false)
   private var clear: CloseButton!
   var onLeave: () -> Void = {} // Escape in an empty search
 
   init(_ browser: Browser) {
     plus = NewTabButton(browser)
     super.init(Style.strip)
+    addSubview(StripGlass())
     row.clipsToBounds = true
     addSubview(row)
     addSubview(plus)
     field.layer?.cornerRadius = Style.radius
-    field.border = Style.border // In dark, its colour is the same as behind the tabs
+    field.border = Style.chosen
     field.layer?.borderWidth = 1
     glass.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
-    glass.contentTintColor = Style.dim
+    glass.contentTintColor = Style.onGlass
     glass.setAccessibilityElement(false)
     glass.target = self
     glass.action = #selector(focusSearch)
-    search.placeholderAttributedString = NSAttributedString(string: "Search tabs", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Style.dim])
+    search.placeholderAttributedString = NSAttributedString(string: "Search tabs", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Style.onGlass])
     search.setAccessibilityLabel("Search tabs")
     search.font = .systemFont(ofSize: 12)
     search.textColor = Style.text
@@ -708,7 +772,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
     search.cell?.isScrollable = true
     search.delegate = self
     clear = CloseButton("xmark", "Clear Search", self, #selector(clearSearch), size: 9)
-    clear.contentTintColor = Style.dim
+    clear.contentTintColor = Style.onGlass
     [glass, search, clear].forEach(field.addSubview)
     [field, none].forEach(addSubview)
   }
