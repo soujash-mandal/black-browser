@@ -5,7 +5,7 @@ final class LogoView: ColorView {
   static let size = NSSize(width: 104, height: 104)
   var onClick: () -> Void = {}
   private let globe = CAGradientLayer()
-  private let cut = CAShapeLayer()
+  private let cut = CAShapeLayer(), hole = CALayer(), back = CAGradientLayer() // The S shows a copy of what is behind the logo
 
   /// The line of the S, from the right edge to the left one. `bend` is the radius of its two curves.
   static func path(_ middle: CGPoint, bend: CGFloat, reach: CGFloat) -> CGPath {
@@ -27,8 +27,13 @@ final class LogoView: ColorView {
     globe.masksToBounds = true
     cut.path = LogoView.path(middle, bend: 11.1, reach: middle.x)
     cut.fillColor = nil
+    cut.strokeColor = .black
     cut.lineWidth = 11.4
-    globe.addSublayer(cut)
+    cut.frame = CGRect(origin: .zero, size: LogoView.size)
+    hole.frame = cut.frame
+    hole.mask = cut
+    hole.addSublayer(back)
+    globe.addSublayer(hole)
     layer?.addSublayer(globe)
     setAccessibilityElement(false)
   }
@@ -36,7 +41,15 @@ final class LogoView: ColorView {
 
   override func paint() {
     globe.colors = [Style.logoBottom.cgColor, Style.logoTop.cgColor] // From the bottom up
-    cut.strokeColor = Style.ground.cgColor // Like the page behind it
+    Backdrop.chosen.paint(back)
+  }
+
+  /// Puts the copy exactly over what it is a copy of.
+  func cover(_ all: NSSize) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    back.frame = NSRect(x: -frame.minX, y: frame.maxY - all.height, width: all.width, height: all.height) // The page counts from the top
+    CATransaction.commit()
   }
 
   /// Starts from the beginning. With Reduce Motion on, the logo stands still.

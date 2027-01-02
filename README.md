@@ -63,6 +63,8 @@ And these can be set there. Until you change them, the browser works as it alway
 - **Video downloads:** ask each time, or save **Best for Mac**, **1080p** or **Sound Only** at once. If a video has no 1080p, you get the next one below it, or the smallest if all are larger. If there is no sound to save, the list shows.
 - **Bookmarks bar:** the same as Cmd+Shift+B.
 - **Sites that may open tabs:** the ones you allowed with **Open** (see [Ads](#ads)). **Stop** takes that back.
+- **Accent colour:** blue, green, orange, pink or graphite, in the Theme tile. It is the colour of what is chosen, switched on or under way.
+- **New tab:** the background of an empty tab. **Plain**, **Glow** in the accent colour, or **Dusk**, which is dark in both themes.
 
 ## Theme
 
@@ -138,7 +140,7 @@ Everything you download is saved in `Movies/Simple Browser`, in one folder for e
 Some sites send videos in a way that makes them look twice as long. The browser corrects that after the download, and for older videos when it first shows them. Nothing is lost: the picture and sound stay the same, and the old file goes to the Trash.
 The links and folders are kept on your Mac, in `~/Library/Application Support/Simple Browser/collections.json`, with small pictures in a folder beside it. When you save a page, the browser gets its picture once, without your cookies. If a video's page has none of its own, the card shows a frame of the video. **Clear History** keeps your collections.
 
-Each video goes on from where you stopped it. The blue line on its picture shows how far that is. **Clear History** forgets that place. Back or Esc returns to the cards.
+Each video goes on from where you stopped it. The line on its picture shows how far that is. **Clear History** forgets that place. Back or Esc returns to the cards.
 
 Point at the line to see a small picture of that place, and click to go there.
 Click the video to pause it, and double-click to fill the screen. The controls go away while it plays and the mouse rests. These keys work in the player:

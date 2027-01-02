@@ -6,6 +6,7 @@ final class SettingsView: BarView, OwnView {
 
   private struct State: Equatable {
     var theme: Theme
+    var backdrop: Backdrop
     var engine: SearchEngine
     var sites: [String] // Where ads are not blocked
     var downloads: VideoLibrary.Space?
@@ -29,6 +30,7 @@ final class SettingsView: BarView, OwnView {
   private let all = BarView()
   private var tiles: [SettingsTile] = []
   private let theme = ChoiceControl("Theme", Theme.allCases.map(\.title), { Theme.allCases.firstIndex(of: .chosen) }) { Theme.chosen = Theme.allCases[$0] }
+  private let accents = Accent.allCases.map(AccentButton.init), backdrops = Backdrop.allCases.map(BackdropButton.init)
   private let engines = SearchEngine.allCases.map(EngineButton.init)
   private let starts = [("An empty tab", false), ("My last tabs", true)].map { title, last in RadioButton(title, { SavedWindow.opensLastTabs == last }) { SavedWindow.opensLastTabs = last } }
   private let sizes = ChoiceControl("Page size", PageSize.all.map { "\(Int($0 * 100))%" }, { PageSize.all.firstIndex(of: PageSize.chosen) }) { PageSize.chosen = PageSize.all[$0] }
@@ -52,7 +54,7 @@ final class SettingsView: BarView, OwnView {
     scroll.automaticallyAdjustsContentInsets = false
     addSubview(scroll)
     let center = NotificationCenter.default
-    for name in [Theme.changed, SearchEngine.changed, AdBlocker.changed, History.changed, VideoLibrary.changed, Collections.changed, Bookmarks.changed, NewTabs.changed, PageSize.changed, NSApplication.didBecomeActiveNotification] {
+    for name in [Theme.changed, SearchEngine.changed, AdBlocker.changed, History.changed, VideoLibrary.changed, Collections.changed, Bookmarks.changed, NewTabs.changed, PageSize.changed, Backdrop.changed, NSApplication.didBecomeActiveNotification] {
       center.addObserver(self, selector: #selector(refresh), name: name, object: nil)
     }
     for control in starts { control.onPick = { [weak self] in self?.refresh() } }
@@ -78,9 +80,9 @@ final class SettingsView: BarView, OwnView {
     if isHidden { return } // In a tab at the back. It catches up when it is shown
     measure()
     [theme, sizes, qualities, clearParts].forEach { $0.show() }
-    (engines + starts + [bar]).forEach { $0.show() }
+    (accents + engines + starts + [bar] + backdrops).forEach { $0.show() }
     let days = History.shared.lastVisits(days: 7)
-    let new = State(theme: .chosen, engine: .chosen, sites: AdBlocker.sitesWithAds, downloads: downloads, pages: History.shared.count, days: days.map(\.pages), today: days.last?.day ?? Date(),
+    let new = State(theme: .chosen, backdrop: .chosen, engine: .chosen, sites: AdBlocker.sitesWithAds, downloads: downloads, pages: History.shared.count, days: days.map(\.pages), today: days.last?.day ?? Date(),
                     listAge: SettingsView.age(of: AdBlocker.listDate), saved: Collections.shared.items.filter { $0.link != nil }.count, folders: Collections.shared.folders.count,
                     missing: VideoDownload.programs.filter { VideoDownload.find($0) == nil }, size: PageSize.chosen, quality: .chosen, hasBookmarks: !Bookmarks.shared.all.isEmpty, pairs: NewTabs.pairs,
                     update: Update.waiting?.name, hasToWait: Update.hasToWait)
@@ -133,7 +135,7 @@ final class SettingsView: BarView, OwnView {
       self?.browser?.clipboard.setString(command, forType: .string)
       self?.browser?.showNote("Copied. Paste it in Terminal.")
     }
-    controls = [theme] + engines + blocks + [collections] + [copy].compactMap { $0 } + [finder, clearParts, clear] + starts + [sizes, qualities, bar] + stops + [update].compactMap { $0 }
+    controls = [theme] + accents + engines + blocks + [collections] + [copy].compactMap { $0 } + [finder, clearParts, clear] + starts + [sizes, qualities, bar] + stops + backdrops + [update].compactMap { $0 }
 
     let count = state.sites.count
     let ads = count == 0 ? "Ads are blocked on every site" : "Ads are blocked everywhere except on \(count) site\(count == 1 ? "" : "s")"
@@ -147,7 +149,7 @@ final class SettingsView: BarView, OwnView {
     }
     let saved = "saved page\(state.saved == 1 ? "" : "s")" + (state.folders == 0 ? "" : ", \(state.folders) folder\(state.folders == 1 ? "" : "s")")
     return [
-      SettingsTile("Theme", "circle.lefthalf.filled", 2, [ThemePicture(state.theme)], end: theme),
+      SettingsTile("Theme", "circle.lefthalf.filled", 2, [ThemePicture(state.theme)], end: PartRow([theme, AccentRow(accents)])),
       SettingsTile("Search engine", "magnifyingglass", 2, [EngineName(state.engine), label("Words you type in the address bar go here when you press Return.", 12, color: Style.dim)], end: EngineRow(engines)),
       SettingsTile("Ads", "checkmark.shield", 2, [label(ads, 17, .semibold)] + (count == 0 ? [] : [SiteList(zip(state.sites, blocks).map { ($0, nil, $1) })]) + [label(state.listAge, 12, color: Style.dim)],
                    end: label("To show ads on a site, open it and turn off Block Ads on This Site in the menu." + (count == 0 ? "" : " Pages that are open change when you reload them."), 12, color: Style.dim)),
@@ -162,6 +164,8 @@ final class SettingsView: BarView, OwnView {
       SettingsTile("Bookmarks bar", "star", 2, [SwitchRow("Show it below the address", bar)], end: label(state.hasBookmarks ? "The same as Cmd+Shift+B." : "It shows once you have a bookmark. Click the star in the address bar to add one.", 12, color: Style.dim)),
       SettingsTile("Sites that may open tabs", "plus.square.on.square", 2, state.pairs.isEmpty ? [label("You haven't allowed any site to open another one.", 13)] : [SiteList(zip(state.pairs, stops).map { ($0[0], "May open tabs to \($0[1])", $1) })],
                    end: label("When a new tab is stopped, Open in the note allows it from then on.", 12, color: Style.dim)),
+      SettingsTile("New tab", "sparkles", 2, [BackdropRow(backdrops)]),
+      SettingsTile("Shortcuts worth knowing", "keyboard", 2, [KeyList([("Copy the page for an AI chat", "⌘⇧C", "Command Shift C"), ("Save the page to Collections", "⌘D", "Command D"), ("Float the video on top", "⌥P", "Option P")])]),
       SettingsTile("", "", 4, [AboutRow(update)]),
     ]
   }
@@ -506,7 +510,7 @@ class OptionButton: NSButton, Painted {
   override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { super.keyDown(with: event) } }
 }
 
-/// One of the search engines, as its logo. The one in use has a blue ring.
+/// One of the search engines, as its logo. The one in use has a ring.
 private final class EngineButton: OptionButton {
   init(_ engine: SearchEngine) {
     super.init(engine.title, { engine == .chosen }) { SearchEngine.chosen = engine }
@@ -521,7 +525,7 @@ private final class EngineButton: OptionButton {
   override func paint() {
     layer?.backgroundColor = (hovered || focused ? Style.buttonPressed : Style.buttonHover).cgColor
     layer?.borderWidth = isChosen ? 2 : focused ? 1 : 0
-    layer?.borderColor = (isChosen ? Style.blue : Style.edge).cgColor
+    layer?.borderColor = (isChosen ? Style.accent : Style.edge).cgColor
   }
 }
 

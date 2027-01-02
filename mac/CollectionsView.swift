@@ -581,7 +581,7 @@ private final class SideRow: NSTableRowView {
   }
   override func drawSelection(in dirtyRect: NSRect) {}
   override func drawDraggingDestinationFeedback(in dirtyRect: NSRect) {
-    Style.blue.setStroke()
+    Style.accent.setStroke()
     let shape = shape
     shape.lineWidth = 2
     shape.stroke()
@@ -830,7 +830,7 @@ final class Card: BarView {
   private let picture = NSImageView()
   private let left = Badge(), right = Badge()
   private var pill: Pill!
-  private let place = BarView(NSColor(white: 0, alpha: 0.55)), played = BarView(Style.blue) // How far it was played
+  private let place = BarView(NSColor(white: 0, alpha: 0.55)), played = BarView(Style.accent) // How far it was played
   private let shade = BarView(NSColor(white: 0, alpha: 0.6)), progressText = NSTextField(labelWithString: ""), bar = ProgressLine()
   private var stop: PanelButton!
   private let name = NSTextField(wrappingLabelWithString: ""), about = NSTextField(labelWithString: "")
@@ -939,7 +939,7 @@ final class Card: BarView {
 
   private func showState() {
     back.layer?.borderWidth = isChosen ? 3 : hovered ? 2 : 0
-    back.border = isChosen ? Style.blue : Style.edge
+    back.border = isChosen ? Style.accent : Style.edge
   }
 
   override func layout() {

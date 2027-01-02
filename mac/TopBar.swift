@@ -30,17 +30,22 @@ enum Style {
   static let track = tint(0.15, 0.15) // Of a progress line
   static let buttonTrack = tint(0.25, 0.2) // The same in a button
   static let fill = tint(0.85, 0.75)
-  static let second = tint(0.55, 0.45), third = tint(0.3, 0.25) // Parts of a chart, after the blue one
+  static let second = tint(0.55, 0.45), third = tint(0.3, 0.25) // Parts of a chart, after the accent colour
   static let logoTop = color(.white, hex(0x4a4a50))
   static let logoBottom = color(NSColor(srgbRed: 0.886, green: 0.886, blue: 0.906, alpha: 1), hex(0x232326))
   static let blue = NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1) // As in the logo
+  static let accent = NSColor(name: nil) { look in
+    var color = blue
+    look.performAsCurrentDrawingAppearance { color = Accent.chosen.color.usingColorSpace(.sRGB) ?? blue }
+    return color
+  }
   static let night = NSAppearance(named: .darkAqua) // For what is dark in both themes, such as the player
 
   static func isDark(_ look: NSAppearance) -> Bool { look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
-  private static func color(_ dark: NSColor, _ light: NSColor) -> NSColor { NSColor(name: nil) { isDark($0) ? dark : light } }
+  static func color(_ dark: NSColor, _ light: NSColor) -> NSColor { NSColor(name: nil) { isDark($0) ? dark : light } }
   private static func tint(_ white: CGFloat, _ black: CGFloat) -> NSColor { color(NSColor(white: 1, alpha: white), NSColor(white: 0, alpha: black)) }
   private static func gray(_ white: CGFloat) -> NSColor { NSColor(white: white, alpha: 1) }
-  private static func hex(_ rgb: Int) -> NSColor { NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1) }
+  static func hex(_ rgb: Int) -> NSColor { NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1) }
 
   static func hint(_ text: String) -> NSAttributedString { NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: hint]) }
 

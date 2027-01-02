@@ -652,7 +652,7 @@ final class PlayerLine: NSView {
     let all = NSRect(x: PlayerLine.inset, y: bounds.midY - 2.5, width: room, height: 5), x = all.minX + room * min(1, max(0, value))
     NSColor(white: 1, alpha: 0.25).setFill()
     NSBezierPath(roundedRect: all, xRadius: 2.5, yRadius: 2.5).fill()
-    Style.blue.setFill()
+    Style.accent.setFill()
     if x > all.minX { NSBezierPath(roundedRect: NSRect(x: all.minX, y: all.minY, width: max(5, x - all.minX), height: 5), xRadius: 2.5, yRadius: 2.5).fill() }
     NSColor.white.setFill()
     NSBezierPath(ovalIn: NSRect(x: x - 6.5, y: bounds.midY - 6.5, width: 13, height: 13)).fill()

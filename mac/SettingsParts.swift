@@ -6,7 +6,7 @@ func fileSize(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file,
 
 /// One bar for everything that was downloaded, split by site, with the names and sizes below it.
 final class SpaceBar: BarView, TilePart {
-  private static let high: CGFloat = 12, line: CGFloat = 18, colors = [Style.blue, Style.second, Style.third]
+  private static let high: CGFloat = 12, line: CGFloat = 18, colors = [Style.accent, Style.second, Style.third]
   private let parts: [(name: String, bytes: Int)], names: [NSTextField]
 
   init(_ space: VideoLibrary.Space?) { // None while it is measured
@@ -119,7 +119,7 @@ private final class DayBars: BarView {
     for (index, count) in pages.enumerated() {
       let isToday = index == pages.count - 1, tall = count == 0 ? 2 : max(4, high * CGFloat(count) / CGFloat(most))
       let place = NSRect(x: CGFloat(index) * column + 3, y: high - tall, width: column - 6, height: tall)
-      (isToday ? Style.blue : Style.third).setFill()
+      (isToday ? Style.accent : Style.third).setFill()
       NSBezierPath(roundedRect: place, xRadius: min(3, tall / 2), yRadius: min(3, tall / 2)).fill()
       let day = days[index].formatted(.dateTime.weekday(column < 30 ? .narrow : .abbreviated)) as NSString
       let look: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: isToday ? .semibold : .regular), .foregroundColor: isToday ? Style.text : Style.dim]
@@ -161,7 +161,7 @@ final class ToolList: BarView, TilePart {
 
 // MARK: Controls
 
-/// A circle with its name. The chosen one has a thick blue ring.
+/// A circle with its name. The chosen one has a thick ring.
 final class RadioButton: OptionButton {
   private let name: NSAttributedString
 
@@ -184,7 +184,7 @@ final class RadioButton: OptionButton {
     let wide: CGFloat = isChosen ? 4.5 : 1.5
     let ring = NSBezierPath(ovalIn: NSRect(x: 6, y: bounds.midY - 7, width: 14, height: 14).insetBy(dx: wide / 2, dy: wide / 2))
     ring.lineWidth = wide
-    (isChosen ? Style.blue : Style.dim).setStroke()
+    (isChosen ? Style.accent : Style.dim).setStroke()
     ring.stroke()
     name.draw(at: NSPoint(x: 29, y: ((bounds.height - name.size().height) / 2).rounded()))
   }
@@ -208,7 +208,7 @@ final class SwitchButton: OptionButton {
 
   override func draw(_ dirtyRect: NSRect) {
     let all = bounds.insetBy(dx: 2, dy: 2)
-    (isChosen ? Style.blue : Style.third).setFill()
+    (isChosen ? Style.accent : Style.third).setFill()
     NSBezierPath(roundedRect: all, xRadius: all.height / 2, yRadius: all.height / 2).fill()
     NSColor.white.setFill()
     NSBezierPath(ovalIn: NSRect(x: isChosen ? all.maxX - 18 : all.minX + 2, y: all.midY - 8, width: 16, height: 16)).fill()

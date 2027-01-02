@@ -5,6 +5,7 @@ final class HomeView: BarView {
   static let most = 12
   private static let size = NSSize(width: 104, height: 76), above: CGFloat = 28, columns = 6
   let logo = LogoView()
+  private let back = BackdropView(.chosen)
   let plus = SiteTile(nil)
   private(set) var tiles: [SiteTile] = []
   private var places: [NSRect] = [] // Of those that fit
@@ -15,7 +16,16 @@ final class HomeView: BarView {
 
   init() {
     super.init()
-    [logo, plus].forEach(addSubview)
+    [back, logo, plus].forEach(addSubview)
+    NotificationCenter.default.addObserver(self, selector: #selector(showBackdrop), name: Backdrop.changed, object: nil)
+    showBackdrop()
+  }
+
+  @objc private func showBackdrop() {
+    appearance = Backdrop.chosen.look
+    back.backdrop = .chosen
+    logo.repaint()
+    (tiles + [plus]).forEach { $0.glow(false) }
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -54,6 +64,8 @@ final class HomeView: BarView {
       let left = (bounds.width - CGFloat(inRow) * wide + Style.gap) / 2
       return NSRect(origin: NSPoint(x: (left + CGFloat(index % columns) * wide).rounded(), y: logo.frame.maxY + HomeView.above + CGFloat(row) * high), size: HomeView.size)
     }
+    back.frame = bounds
+    logo.cover(bounds.size)
     plus.isHidden = true
     for (index, tile) in all.enumerated() {
       tile.isHidden = index >= places.count
@@ -127,6 +139,7 @@ final class SiteTile: BarView {
     clipsToBounds = true // Or the mouse is over it anywhere in the window
     addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     showName()
+    glow(false)
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -146,9 +159,9 @@ final class SiteTile: BarView {
     name.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
   }
 
-  private func glow(_ on: Bool) {
+  fileprivate func glow(_ on: Bool) {
     light.color = on ? Style.buttonHover : nil
-    name.textColor = on ? Style.text : Style.dim
+    name.textColor = on || Backdrop.chosen != .plain ? Style.text : Style.dim // On a colour, it has to stand out more
     dots.isHidden = !on || bookmark == nil
   }
 
