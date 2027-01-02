@@ -27,7 +27,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 
 - Keep the flow simple: no questions or pop-ups while downloading, and a failure is one short line.
 - Use macOS's own window buttons and full screen, not imitations. The window buttons never hide.
-- The top bar is one piece: one spacing unit, and a shared background for all but the tabs. Those are on glass (`StripGlass`), at every side, and the selected one is a piece of Liquid Glass. The owner asked for that.
+- The top bar is one piece: one spacing unit, and one background in the page's colour (`BarColor`), also where the tabs are at another side. Glass that shows the desktop was tried, and the owner didn't want the wallpaper's colours there. Nor are there lines between the bars and the page: they blend together. The selected tab, the address and the groups of buttons beside it are pieces of Liquid Glass, with round ends for all but the tab, as in Apple Music. At the left or right, all tabs are on one such piece instead. The owner asked for that. Back and Forward have the exact measures of those in Finder, and the address row is as high as Finder's toolbar.
 - The tabs can be at any side of the window (`TabPosition`). Away from the top they are in `WindowContent`, and the address row takes their place in `TitleBar`.
 - The browser's own pages (history, collections, extensions, settings) open in their own tab at `simple-browser://`, never over a web page.
 - Address suggestions come only from the local history, never from the network.

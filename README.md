@@ -65,7 +65,7 @@ And these can be set there. Until you change them, the browser works as it alway
 - **Video downloads:** ask each time, or save **Best for Mac**, **1080p** or **Sound Only** at once. If a video has no 1080p, you get the next one below it, or the smallest if all are larger. If there is no sound to save, the list shows.
 - **Bookmarks bar:** the same as Cmd+Shift+B.
 - **Sites that may open tabs:** the ones you allowed with **Open** (see [Ads](#ads)). **Stop** takes that back.
-- **Tabs:** at the top, bottom, left or right of the window. All windows change at once. Away from the top, the address bar moves up beside the window buttons. At a side, the tabs are below each other with **New Tab** under the last one, and with many of them you scroll. The search above them shows only the tabs with your words in their name or address. Return goes to the first one, and Esc shows all again. Drag the edge between the tabs and the page to make them wider or narrower, and double-click it for the first width. The tabs are on glass: the colours behind the window show through, blurred. **Reduce transparency** in the Accessibility settings of macOS turns that off.
+- **Tabs:** at the top, bottom, left or right of the window. All windows change at once. Away from the top, the address bar moves up beside the window buttons. At a side, the tabs are below each other on a piece of glass of their own, with **New Tab** under the last one, and with many of them you scroll. The search above them shows only the tabs with your words in their name or address. Return goes to the first one, and Esc shows all again. Drag the edge between the tabs and the page to make them wider or narrower, and double-click it for the first width. The tabs, the address bar and the bookmarks take on the colour at the top of the page, without a line between them. If you could not read them on it, they are darker or lighter.
 - **Accent colour:** blue, green, orange, pink or graphite, in the Theme tile. It is the colour of what is chosen, switched on or under way.
 - **New tab:** the background of an empty tab. **Plain**, **Glow** in the accent colour, or **Dusk**, which is dark in both themes.
 
@@ -116,7 +116,7 @@ The app keeps its own copy of each extension, in `~/Library/Application Support/
 
 ## Video tools
 
-Two buttons are for the video of a page. The one with a play symbol shows in the address bar while there is one, and has the speed and the floating video. The one with an arrow, beside the address bar, has the download, and is grey while there is nothing to download:
+Two buttons are for the video of a page. They are beside each other, to the right of the address bar. The one with a play symbol has the speed and the floating video, and is grey while there is no video. The one with an arrow has the download, and is grey while there is nothing to download:
 
 - **Speed:** from 0.25× to 3×. It stays for the next videos on the same page.
 - **Float on Top:** a small window that stays above other tabs and apps.
@@ -133,7 +133,7 @@ Save only videos that you have the right to save.
 
 ## Bookmarks
 
-Click the bookmark button at the left of the address to keep a page in the bar below it. Click it again to remove it. In a narrow window, it is in the menu with three dots. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark. **Cmd+Shift+B** hides it in every window, and shows it again.
+Click the bookmark button at the end of the address bar to keep a page in the bar below it. Click it again to remove it. In a narrow window, it is in the menu with three dots. The bar is one plain list, without folders, and shows in every tab as soon as you have a bookmark. **Cmd+Shift+B** hides it in every window, and shows it again.
 
 Drag a bookmark to put it somewhere else in the bar. Click it to open the page, or Cmd+click to open it in a new tab. Right-click it to rename or remove it. With many bookmarks the names get shorter, and those that don't fit are behind the arrows at the end. The list is kept in a file on this Mac.
 

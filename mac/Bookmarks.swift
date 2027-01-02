@@ -132,13 +132,12 @@ final class BookmarksBar: BarView {
   private var held: (item: BookmarkView, grip: CGFloat, start: CGFloat, left: CGFloat?)? // The one under the mouse, and where its left side is once it drags
   private var fits = 0 // How many are in the bar. The rest are in the menu at its end
   private(set) var more: OpenerButton!
-  private let under = BarView(Style.under)
 
   init() {
-    super.init(Style.front)
+    super.init(Style.ground)
     more = OpenerButton("chevron.right.2", "More Bookmarks", self, #selector(openMore), size: 11)
-    more.contentTintColor = Style.dim
-    [more, under].forEach(addSubview)
+    more.contentTintColor = Style.onGlass
+    addSubview(more)
     setAccessibilityElement(true)
     setAccessibilityRole(.toolbar)
     setAccessibilityLabel("Bookmarks")
@@ -201,7 +200,6 @@ final class BookmarksBar: BarView {
 
   override func layout() {
     super.layout()
-    under.frame = NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
     arrange()
   }
 
@@ -269,7 +267,7 @@ final class BookmarkView: BarView {
     self.bookmark = bookmark
     super.init()
     layer?.cornerRadius = 6
-    icon.contentTintColor = Style.dim
+    icon.contentTintColor = Style.onGlass
     name.font = .systemFont(ofSize: 12)
     name.textColor = Style.text
     name.lineBreakMode = .byTruncatingTail

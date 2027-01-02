@@ -317,10 +317,9 @@ private final class ThemePicture: BarView, TilePart {
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
       }
       fill(Style.ground, all)
-      fill(Style.strip, NSRect(x: 0, y: 0, width: all.width, height: 16))
+      fill(Style.strip, NSRect(x: 0, y: 0, width: all.width, height: 34))
       for (index, color) in [NSColor.systemRed, .systemYellow, .systemGreen].enumerated() { fill(color, NSRect(x: 10 + 9 * CGFloat(index), y: 5.5, width: 5, height: 5), 2.5) }
-      fill(Style.front, NSRect(x: 0, y: 16, width: all.width, height: 18))
-      fill(Style.field, NSRect(x: all.width * 0.14, y: 20, width: all.width * 0.72, height: 10), 4)
+      fill(Style.front, NSRect(x: all.width * 0.14, y: 20, width: all.width * 0.72, height: 10), 4)
       Style.logo.draw(in: NSRect(x: middle - 13, y: 48, width: 26, height: 26), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
       fill(Style.chosen, NSRect(x: all.width * 0.27, y: 86, width: all.width * 0.46, height: 6), 3)
     }

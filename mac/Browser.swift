@@ -5,6 +5,7 @@ import WebKit
   let page: WKWebView
   let view = TabView()
   var icon: NSImage?
+  var color: NSColor? // Of the page, for the bars
   var iconSite = "" // The site the icon belongs to
   var clicked: (what: String, url: String)? // The last click, for Copy for AI
   var error = ""
@@ -66,7 +67,11 @@ private final class PageView: WKWebView, Painted {
   }
   required init?(coder: NSCoder) { fatalError() }
   func paint() { underPageBackgroundColor = Style.ground }
-  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); repaint() }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    repaint()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in (self?.navigationDelegate as? Browser)?.update() } // The page may have other colours now
+  }
   override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
     super.willOpenMenu(menu, with: event)
     (navigationDelegate as? Browser)?.addTabItem(to: menu, of: self)
@@ -106,7 +111,7 @@ final class BrowserWindow: NSWindow {
   let content = ColorView(Style.ground) // The page, or what is shown instead
   private var titleBar: TitleBar!
   private let rowBar = BarView() // Has the address row while the tabs are at the top
-  private var rowPlace: NSTitlebarAccessoryViewController!
+  private var titlePlace, rowPlace: NSTitlebarAccessoryViewController!
   let message = NSTextField(wrappingLabelWithString: "")
   let home = HomeView() // In an empty tab
   private(set) var strip: TabStrip!
@@ -117,6 +122,7 @@ final class BrowserWindow: NSWindow {
   private(set) var active: Tab!
   var onClose: () -> Void = {}, onClosing: () -> Void = {} // After and before the tabs are gone
   private var size = PageSize.chosen
+  private var barColor: NSColor?
   var clipboard = NSPasteboard.general
   static var dataStore = WKWebsiteDataStore.default()
   private lazy var panel = VideoPanel(self)
@@ -131,14 +137,16 @@ final class BrowserWindow: NSWindow {
     window.title = "Simple Browser"
     window.isReleasedWhenClosed = false
     window.delegate = self
-    window.minSize = NSSize(width: 400, height: 300)
+    window.minSize = NSSize(width: 430, height: 300)
     window.collectionBehavior = .fullScreenPrimary
-    window.backgroundColor = Style.strip
+    window.backgroundColor = Style.ground
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.titlebarSeparatorStyle = .none
-    window.toolbarStyle = .unifiedCompact
-    window.toolbar = NSToolbar() // Empty: it keeps the title bar on screen in full screen
+    let bar = NSToolbar() // Empty: it keeps the title bar on screen in full screen
+    bar.displayMode = .iconOnly // Or macOS keeps room for names below its buttons
+    window.toolbarStyle = TitleBar.style
+    window.toolbar = bar
 
     titleBar = TitleBar(window)
     strip = TabStrip(self)
@@ -149,7 +157,7 @@ final class BrowserWindow: NSWindow {
     bookmarks.onMove = { Bookmarks.shared.move($0, to: $1) }
     bookmarks.makeMenu = { [weak self] in self?.bookmarkMenu($0) }
     // The rows are part of the title bar, so macOS keeps them together in full screen.
-    addToTitleBar(titleBar, .right, Style.stripHeight)
+    titlePlace = addToTitleBar(titleBar, .right, TitleBar.height)
     rowPlace = addToTitleBar(rowBar, .bottom, Style.rowHeight)
     bookmarksPlace = addToTitleBar(bookmarks, .bottom, BookmarksBar.height)
     showBookmarks()
@@ -209,7 +217,6 @@ final class BrowserWindow: NSWindow {
     let hides = all.isEmpty || Bookmarks.hidesBar
     if hides { bookmarks.drop() }
     bookmarks.show(all)
-    row.under.isHidden = !hides
     hide(bookmarksPlace, hides)
   }
 
@@ -229,6 +236,8 @@ final class BrowserWindow: NSWindow {
     picker.hide()
     row.address.abortEditing()
     strip.position = position
+    titlePlace.fullScreenMinHeight = TitleBar.height
+    titleBar.fit(window)
     strip.start = isTop ? titleBar.start : position.isSide ? 2 * Style.gap + Style.control : Style.gap // At a side, below the search
     row.start = isTop ? Style.gap : titleBar.start
     for (bar, place) in [(strip, isTop ? titleBar : window.contentView), (row, isTop ? rowBar : titleBar)] as [(NSView, NSView?)] {
@@ -240,7 +249,7 @@ final class BrowserWindow: NSWindow {
     hide(rowPlace, !isTop)
     window.contentView?.needsLayout = true
     window.contentView?.layoutSubtreeIfNeeded()
-    window.minSize.width = isTop ? 400 : 480 // The window buttons take some of the address row
+    window.minSize.width = isTop ? 430 : 520 // The window buttons take some of the address row
     if !window.styleMask.contains(.fullScreen), window.frame.width < window.minSize.width { window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: window.minSize.width, height: window.frame.height)), display: true) }
     fitBars()
   }
@@ -448,6 +457,21 @@ final class BrowserWindow: NSWindow {
     }
   }
 
+  /// The old colour stays until the new page has one.
+  private func showColor() {
+    let shown = !home.isHidden ? Backdrop.chosen.top : active.page.isHidden ? nil : active.color
+    if shown != barColor {
+      barColor = shown
+      for case let bar as ColorView in [strip, row, bookmarks, window.contentView] { bar.color = BarColor.fit(shown) }
+    }
+    guard !active.page.isHidden else { return }
+    BarColor.read(active.page) { [weak self, weak active] color in
+      guard let self, let active, active.color != color else { return }
+      active.color = color
+      if active === self.active { showColor() }
+    }
+  }
+
   func update() {
     guard let active else { return }
     for (index, tab) in tabs.enumerated() {
@@ -478,6 +502,7 @@ final class BrowserWindow: NSWindow {
       row.address.stringValue = !active.typed.isEmpty ? active.typed : active.isEmpty ? "" : active.page.url?.absoluteString ?? ""
       if isArriving { focusAddress(nil) }
     }
+    showColor()
     showIcon()
     showUpdate()
     bookmarks.show(Bookmarks.shared.all) // An icon may have arrived

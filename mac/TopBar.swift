@@ -6,14 +6,14 @@ enum Style {
   static let control: CGFloat = 28
   static let radius: CGFloat = 8
   static let stripHeight: CGFloat = 40 // The height macOS gives a compact title bar
-  static let rowHeight = control + 2 * gap
+  static let piece: CGFloat = 36 // A round piece of glass with buttons, or with the address. As high as in Finder
+  static let rowHeight = piece + 2 * gap
+  static let island: CGFloat = 18 // The corners of the tabs at a side, in line with those of the window
 
   // Each colour is for dark, then for light. They follow the view they are drawn in.
-  static let strip = color(gray(0.09), hex(0xe4e4e6)) // Behind the tabs
-  static let glassTint = color(NSColor(white: 0.09, alpha: 0.6), NSColor(white: 0.93, alpha: 0.6)) // Over what shows through there
-  static let onGlass = color(gray(0.78), hex(0x48484c)) // The names there. Stronger than dim, as a white or black desktop can be behind it
-  static let front = color(gray(0.18), hex(0xfbfbfc)) // The selected tab and the address row, so they read as one piece. Also what comes over a page
-  static let field = color(gray(0.09), hex(0xebebed)) // The address
+  static let strip = color(gray(0.09), hex(0xe4e4e6)) // The bars, in the pictures of the settings
+  static let onGlass = color(gray(0.78), hex(0x48484c)) // The names and the address there. Stronger than dim, as the page's colour is behind it
+  static let front = color(gray(0.18), hex(0xfbfbfc)) // What comes over a page. Also the selected tab and the address, where macOS has no Liquid Glass
   static let page = color(gray(0.09), .white) // The app's own pages
   static let raised = color(gray(0.18), hex(0xebebed)) // Fields, buttons and cards on those
   static let ground = color(gray(0.09), .white) // An empty tab, and what is behind a web page
@@ -21,8 +21,8 @@ enum Style {
   static let dim = color(gray(0.62), hex(0x616165))
   static let hint = color(.placeholderTextColor, hex(0x616165)) // In an empty field
   static let border = color(gray(0.3), hex(0xd3d3d6))
+  static let split = tint(0.26, 0.2) // Between Back and Forward
   static let divider = color(gray(0.18), hex(0xd3d3d6)) // Between two parts of a page
-  static let under = color(.clear, hex(0xd3d3d6)) // Below the address row. In dark, that stands out by itself
   static let shade = color(NSColor(white: 0, alpha: 0.35), NSColor(white: 0, alpha: 0.12)) // Over what is behind an open folder
   static let hover = tint(0.08, 0.06) // Under the mouse
   static let chosen = tint(0.14, 0.08)
@@ -430,28 +430,27 @@ private final class CloseButton: IconButton {
   }
 }
 
-/// Behind the tabs: what is behind the window shows through, blurred. macOS makes it solid for people who turned transparency off.
-private final class StripGlass: NSVisualEffectView {
-  private let tint = ColorView(Style.glassTint) // So the names stay readable on any desktop picture
-
-  init() {
-    super.init(frame: .zero)
-    material = .fullScreenUI // The clearest of those that keep the colours
-    blendingMode = .behindWindow
-    state = .active // Also while another app is in front
-    autoresizingMask = [.width, .height]
-    tint.autoresizingMask = [.width, .height]
-    addSubview(tint)
-  }
-  required init?(coder: NSCoder) { fatalError() }
-  override var mouseDownCanMoveWindow: Bool { true }
-}
-
 #if compiler(>=6.2) // Older versions of Xcode don't know it
-@available(macOS 26, *) private final class TabGlass: NSGlassEffectView {
-  override var mouseDownCanMoveWindow: Bool { false }
+@available(macOS 26, *) private final class PlateGlass: NSGlassEffectView {
+  var movesWindow = false
+  override var mouseDownCanMoveWindow: Bool { movesWindow }
 }
 #endif
+
+/// A piece of Liquid Glass on a bar, behind the selected tab, the address and the buttons.
+@MainActor private func glassPlate(_ radius: CGFloat = Style.radius, movesWindow: Bool = false) -> NSView {
+  #if compiler(>=6.2)
+  if #available(macOS 26, *) {
+    let glass = PlateGlass()
+    glass.cornerRadius = radius
+    glass.movesWindow = movesWindow
+    return glass
+  }
+  #endif
+  let plate = ColorView(Style.front)
+  plate.layer?.cornerRadius = radius
+  return plate
+}
 
 final class TabView: BarView {
   let title = NSTextField(labelWithString: "New Tab")
@@ -471,18 +470,7 @@ final class TabView: BarView {
   static let least: CGFloat = 36 // Room for the icon
   static let leastSelected: CGFloat = 64 // And for the close button
   private static let gap = Style.gap / 2 // All around what lights up under the mouse, the same as above the selected tab
-  private let plate: NSView = { // Behind the selected tab
-    #if compiler(>=6.2)
-    if #available(macOS 26, *) {
-      let glass = TabGlass()
-      glass.cornerRadius = Style.radius
-      return glass
-    }
-    #endif
-    let plate = ColorView(Style.front)
-    plate.layer?.cornerRadius = Style.radius
-    return plate
-  }()
+  private let plate = glassPlate() // Behind it while it is selected
   private let inside = NSView() // For the mouse. The tab itself can't clip, because of its curves, and then macOS takes the whole window for its visible part
 
   init() {
@@ -521,7 +509,6 @@ final class TabView: BarView {
   private func showState() {
     title.textColor = selected || hovered || picked ? Style.text : Style.onGlass
     close.contentTintColor = title.textColor
-    plate.isHidden = !selected
     needsLayout = true
     needsDisplay = true
   }
@@ -554,11 +541,12 @@ final class TabView: BarView {
     title.isHidden = isSmall || title.frame.width < 12 // Not half a letter
     line.frame = position.isSide ? .zero : NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
     plate.frame = box
+    plate.isHidden = !selected || position.isSide // There all tabs are on one piece of glass
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard hovered || picked, !selected else { return }
-    (picked ? Style.chosen : Style.hover).setFill()
+    guard selected ? position.isSide : hovered || picked else { return }
+    (picked || selected ? Style.chosen : Style.hover).setFill()
     NSBezierPath(roundedRect: box, xRadius: Style.radius, yRadius: Style.radius).fill()
   }
 
@@ -627,21 +615,36 @@ enum TabPosition: String, CaseIterable {
 final class TitleBar: BarView {
   /// macOS hides a window's own buttons in full screen. These are real ones too, and take their place there.
   let fullScreenButtons: [NSButton]
+  private let kinds: [NSWindow.ButtonType]
   var start: CGFloat { fullScreenButtons[2].frame.maxX + Style.gap } // Where there is room beside them
 
   init(_ window: NSWindow) {
     let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+    self.kinds = kinds
     fullScreenButtons = kinds.compactMap { NSWindow.standardWindowButton($0, for: window.styleMask) }
     super.init()
     for (kind, button) in zip(kinds, fullScreenButtons) {
       button.target = window
-      if let own = window.standardWindowButton(kind) { button.frame = NSRect(x: own.frame.minX, y: (Style.stripHeight - own.frame.height) / 2, width: own.frame.width, height: own.frame.height) }
       button.isHidden = true
       addSubview(button)
     }
     fullScreenButtons[0].action = #selector(NSWindow.performClose(_:))
     fullScreenButtons[1].isEnabled = false // macOS can't minimize a window in full screen
     fullScreenButtons[2].action = #selector(NSWindow.toggleFullScreen(_:))
+  }
+
+  /// The address row is higher than the tabs, and macOS moves the window buttons with it.
+  static var height: CGFloat { TabPosition.chosen == .top ? Style.stripHeight : Style.rowHeight }
+  static var style: NSWindow.ToolbarStyle { TabPosition.chosen == .top ? .unifiedCompact : .unified }
+  func fit(_ window: NSWindow) {
+    let height = TitleBar.height
+    window.toolbarStyle = TitleBar.style
+    frame.size.height = height
+    window.layoutIfNeeded()
+    for (kind, button) in zip(kinds, fullScreenButtons) {
+      guard let own = window.standardWindowButton(kind) else { continue }
+      button.frame = NSRect(x: own.frame.minX, y: (height - own.frame.height) / 2, width: own.frame.width, height: own.frame.height)
+    }
   }
   required init?(coder: NSCoder) { fatalError() }
 }
@@ -650,31 +653,27 @@ final class TitleBar: BarView {
 final class WindowContent: BarView {
   let page: NSView
   private let strip: TabStrip
-  private let edge = BarView(Style.divider) // In dark, the tabs and an empty tab have one colour
   private let handle = WidthHandle()
 
   init(_ page: NSView, _ strip: TabStrip) {
     self.page = page
     self.strip = strip
-    super.init(Style.strip)
-    [page, edge, handle].forEach(addSubview)
+    super.init(Style.ground)
+    [page, handle].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
 
   override func layout() {
     super.layout()
     let position = strip.superview === self ? strip.position : .top
-    let size = position.isSide ? WidthHandle.width(in: bounds.width) : Style.stripHeight
-    var tabs = NSRect.zero, line = NSRect.zero, rest = bounds
-    edge.isHidden = position == .top
+    let size = position.isSide ? WidthHandle.width(in: bounds.width) + 2 * Style.gap : Style.stripHeight
+    var tabs = NSRect.zero, rest = bounds
     handle.isHidden = !position.isSide
     if position != .top {
       let side: CGRectEdge = position == .left ? .minXEdge : position == .right ? .maxXEdge : .maxYEdge
       (tabs, rest) = bounds.divided(atDistance: size, from: side)
-      (line, rest) = rest.divided(atDistance: 1, from: side)
-      strip.frame = tabs
-      edge.frame = line
-      handle.frame = position == .left ? NSRect(x: line.maxX - 7, y: 0, width: 7, height: line.height) : NSRect(x: line.minX, y: 0, width: 7, height: line.height) // Beside the page, which has cursors of its own
+      strip.frame = position.isSide ? NSRect(x: tabs.minX + Style.gap, y: 0, width: tabs.width - 2 * Style.gap, height: max(0, tabs.height - Style.gap)) : tabs
+      handle.frame = NSRect(x: position == .left ? strip.frame.maxX : tabs.minX, y: 0, width: Style.gap, height: tabs.height) // Beside the page, which has cursors of its own
     }
     if page.frame != rest { page.frame = rest }
   }
@@ -741,6 +740,8 @@ final class TabStrip: BarView, NSTextFieldDelegate {
     didSet {
       drop()
       plus.isRow = isSide
+      island.isHidden = !isSide
+      tabs.forEach { $0.needsDisplay = true }
       clearSearch()
     }
   }
@@ -751,6 +752,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   private let fade = CAGradientLayer() // At an end with more tabs
   private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
   let plus: NewTabButton
+  private let island = glassPlate(Style.island, movesWindow: true) // Behind them all at a side
   // At a side, above the tabs
   let search = NSTextField()
   private let field = BarView(Style.hover), glass = FieldIcon(), none = label("No tabs found", 12, color: Style.onGlass, wraps: false)
@@ -759,9 +761,11 @@ final class TabStrip: BarView, NSTextFieldDelegate {
 
   init(_ browser: Browser) {
     plus = NewTabButton(browser)
-    super.init(Style.strip)
-    addSubview(StripGlass())
+    super.init(Style.ground)
     row.clipsToBounds = true
+    island.isHidden = true
+    island.autoresizingMask = [.width, .height]
+    addSubview(island)
     addSubview(row)
     addSubview(plus)
     field.layer?.cornerRadius = Style.radius
@@ -1013,7 +1017,7 @@ private final class AddressCell: NSTextFieldCell {
     if address[host].hasPrefix("www.") { host = address.index(host.lowerBound, offsetBy: 4)..<host.upperBound }
     let line = NSMutableParagraphStyle()
     line.lineBreakMode = .byTruncatingTail
-    let text = NSMutableAttributedString(string: address, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.dim, .paragraphStyle: line])
+    let text = NSMutableAttributedString(string: address, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.onGlass, .paragraphStyle: line])
     text.addAttribute(.foregroundColor, value: Style.text, range: NSRange(host, in: address))
     if parts.scheme == "https" { text.deleteCharacters(in: NSRange(location: 0, length: 8)) } // One without encryption keeps its http://
     return text
@@ -1031,18 +1035,22 @@ final class AddressRow: BarView {
   let address: NSTextField = AddressField()
   let menuButton, pluginsButton: OpenerButton
   let update: UpdateButton
-  private let plate = ColorView(Style.accentPlate) // Behind Update and the menu's button, which are one while there is an update
+  private let history = glassPlate(Style.piece / 2), leading = glassPlate(Style.piece / 2) // Behind Back and Forward, and the other buttons before the address
+  private let tools = glassPlate(Style.piece / 2), library = glassPlate(Style.piece / 2) // After it: behind the extensions and the video tools, and what keeps a page
+  private let last = glassPlate(Style.piece / 2) // Behind the menu's button, and Update while there is one
+  private let split = BarView(Style.split)
+  private let plate = ColorView(Style.accentPlate) // The colour of that piece while there is an update
   let video: OpenerButton, download: DownloadButton, save, collection, bookmark: IconButton
+  private static let widest: CGFloat = 560 // The address
   private var hasVideo = false
   var start = Style.gap { didSet { needsLayout = true } } // Further in when the window buttons are beside it
   private var plugins: [PluginButton] = []
-  let field = BarView(Style.field)
-  let under = BarView(Style.under) // Not while the bookmarks are below
+  let field = BarView()
   let icon: NSImageView = FieldIcon() // The site's or the search engine's, at the start of the field
 
   init(_ browser: Browser) {
-    back = IconButton("chevron.left", "Back", browser, #selector(Browser.goBack(_:)))
-    forward = IconButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)))
+    back = IconButton("chevron.left", "Back", browser, #selector(Browser.goBack(_:)), size: 16)
+    forward = IconButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)), size: 16)
     reload = ReloadButton(browser, #selector(Browser.reloadOrStop(_:)))
     home = IconButton("house", "Home (⇧⌘H)", browser, #selector(Browser.goHome(_:)))
     menuButton = OpenerButton("ellipsis", "Menu", browser, #selector(Browser.openMenu(_:)))
@@ -1055,8 +1063,12 @@ final class AddressRow: BarView {
     save = IconButton("plus.circle", "Save to Collection (⌘D)", browser, #selector(Browser.savePage(_:)))
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     bookmark = IconButton("bookmark", "Bookmark This Page (⇧⌘D)", browser, #selector(Browser.toggleBookmark(_:)))
-    super.init(Style.front)
-    for plate in [field, plate] { plate.layer?.cornerRadius = Style.radius }
+    super.init(Style.ground)
+    [history, leading, tools, library, plate, last].forEach(addSubview)
+    plate.layer?.cornerRadius = Style.piece / 2
+    let glass = glassPlate(Style.piece / 2)
+    glass.autoresizingMask = [.width, .height]
+    field.addSubview(glass)
     showEngine()
     address.setAccessibilityLabel("Search or web address")
     address.font = .systemFont(ofSize: 13)
@@ -1069,17 +1081,24 @@ final class AddressRow: BarView {
     address.delegate = browser
     address.target = browser
     address.action = #selector(Browser.openAddress(_:))
-    icon.contentTintColor = Style.dim
+    icon.contentTintColor = Style.onGlass
     icon.setAccessibilityElement(false)
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    video.contentTintColor = Style.dim
-    [back, forward, reload, home, bookmark, field, video, pluginsButton, download, save, collection, plate, update, menuButton, under].forEach(addSubview) // The video's button lies on the field
+    [back, forward, split, reload, home, field, bookmark, pluginsButton, video, download, save, collection, update, menuButton].forEach(addSubview)
+    for case let button as IconButton in subviews { button.layer?.cornerRadius = Style.control / 2 }
+    for (button, left) in [(back, 2), (forward, 0)] as [(IconButton, CGFloat)] {
+      button.layer?.cornerRadius = Style.piece / 2
+      guard let arrow = button.image else { continue }
+      let image = NSImage(size: NSSize(width: arrow.size.width + 2, height: arrow.size.height), flipped: false) { arrow.draw(in: NSRect(x: left, y: 0, width: $0.width - 2, height: $0.height)); return true } // A little closer to the line, as Apple's are
+      image.isTemplate = true
+      button.image = image
+    }
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func showEngine() { address.placeholderAttributedString = Style.hint("Search with \(SearchEngine.chosen.title) or enter an address") }
+  func showEngine() { address.placeholderAttributedString = NSAttributedString(string: "Search with \(SearchEngine.chosen.title) or enter an address", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: Style.onGlass]) }
 
   func showUpdate(_ version: String?) {
     let label = version.map { "Update to \($0)" }
@@ -1091,6 +1110,7 @@ final class AddressRow: BarView {
 
   func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?, isMarked: Bool) {
     if video != hasVideo { hasVideo = video; needsLayout = true }
+    self.video.isEnabled = video
     bookmark.isEnabled = save
     self.save.isEnabled = save // They stay in their places, so the address doesn't change its width from page to page
     self.download.isEnabled = download
@@ -1116,7 +1136,7 @@ final class AddressRow: BarView {
     if faces.map(\.id) != plugins.map(\.id) {
       plugins.forEach { $0.removeFromSuperview() }
       plugins = faces.map { PluginButton($0.id, address.target!, #selector(Browser.pressPlugin(_:))) }
-      plugins.forEach(addSubview)
+      for button in plugins { button.layer?.cornerRadius = Style.control / 2; addSubview(button) }
       needsLayout = true
     }
     for (button, face) in zip(plugins, faces) { button.show(face) }
@@ -1136,52 +1156,62 @@ final class AddressRow: BarView {
 
   override func layout() {
     super.layout()
-    under.frame = NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
     let top = (bounds.height - Style.control) / 2 // In the title bar there is a little less room
-    var x = start
-    for button in [back, forward, reload, home] as [NSButton] {
-      button.frame.origin = NSPoint(x: x, y: top)
-      x += Style.control + Style.tight
-    }
-    bookmark.isHidden = bounds.width - start < 490
-    if !bookmark.isHidden {
-      bookmark.frame.origin = NSPoint(x: x, y: top)
-      x += Style.control + Style.tight
-    }
-    x += Style.gap - Style.tight
-    menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: top)
+    let edge = (Style.piece - Style.control) / 2, pieceTop = top - edge, half = NSSize(width: Style.piece, height: Style.piece)
+    bookmark.isHidden = bounds.width - start < 520
+    // These two are as in Finder: each is as wide as it is high, with a line of 1 by 20 between them.
+    back.frame = NSRect(origin: NSPoint(x: start, y: pieceTop), size: half)
+    split.frame = NSRect(x: back.frame.maxX, y: pieceTop + 8, width: 1, height: 20)
+    forward.frame = NSRect(origin: NSPoint(x: split.frame.maxX, y: pieceTop), size: half)
+    history.frame = back.frame.union(forward.frame)
+    reload.frame.origin = NSPoint(x: history.frame.maxX + Style.gap + edge, y: top)
+    home.frame.origin = NSPoint(x: reload.frame.maxX + Style.tight, y: top)
+    leading.frame = reload.frame.union(home.frame).insetBy(dx: -edge, dy: -edge)
+    let x = leading.frame.maxX + Style.gap
+    menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap - edge, y: top)
     let height = address.intrinsicContentSize.height
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
-    update.isHidden = update.toolTip == nil || bounds.width - start < 490
+    update.isHidden = update.toolTip == nil || bounds.width - start < 520
     update.frame.origin = NSPoint(x: menuButton.frame.minX - update.frame.width, y: top)
+    last.frame = (update.isHidden ? menuButton.frame : update.frame.union(menuButton.frame)).insetBy(dx: -edge, dy: -edge)
     plate.isHidden = update.isHidden
-    plate.frame = update.frame.union(menuButton.frame)
+    plate.frame = last.frame
     menuButton.contentTintColor = update.isHidden ? Style.text : Style.accentText
-    collection.frame.origin = NSPoint(x: (update.isHidden ? menuButton.frame.minX : plate.frame.minX - Style.gap + Style.tight) - Style.tight - Style.control, y: top)
+    collection.frame.origin = NSPoint(x: last.frame.minX - Style.gap - edge - Style.control, y: top)
     save.frame.origin = NSPoint(x: collection.frame.minX - Style.tight - Style.control, y: top)
-    let left = save.frame.minX - Style.tight - Style.control
-    download.isHidden = left - Style.gap - x < 160
-    download.frame.origin = NSPoint(x: download.isHidden ? save.frame.minX : left, y: top)
-    var next = download.frame.minX
-    pluginsButton.isHidden = !Plugins.isSupported || next - Style.tight - Style.control - Style.gap - x < 160
+    let step = Style.control + Style.tight, island = step + Style.gap + edge // What one more button takes, and one that starts a piece
+    let room = save.frame.minX - edge - Style.gap - x - 160 // If only one of the two fits, it is the video's tools, as the menu has the download
+    download.isHidden = room < step + (hasVideo ? island : 0)
+    video.isHidden = room < island + (hasVideo ? 0 : step)
+    download.frame.origin = NSPoint(x: save.frame.minX - step, y: top)
+    let first = (download.isHidden ? save : download).frame.minX - edge
+    library.frame = NSRect(x: first, y: pieceTop, width: collection.frame.maxX + edge - first, height: Style.piece)
+    let last = first - Style.gap - edge // Where the tools end
+    var next = last + Style.tight
+    if !video.isHidden {
+      next -= step
+      video.frame.origin = NSPoint(x: next, y: top)
+    }
+    pluginsButton.isHidden = !Plugins.isSupported || next - step - edge - Style.gap - x < 160
     if !pluginsButton.isHidden {
-      next -= Style.tight + Style.control
+      next -= step
       pluginsButton.frame.origin = NSPoint(x: next, y: top)
     }
-    let fits = max(0, Int((next - Style.gap - x - 240) / (Style.control + Style.tight)))
+    let fits = max(0, Int((next - edge - Style.gap - x - 240) / step))
     for (index, button) in plugins.enumerated().reversed() { // The first ones keep their places
       button.isHidden = index >= fits
       if button.isHidden { continue }
-      next -= Style.tight + Style.control
+      next -= step
       button.frame.origin = NSPoint(x: next, y: top)
     }
-    let end = next - Style.gap
-    video.isHidden = !hasVideo || end - x < 160 + Style.control
-    video.frame.origin = NSPoint(x: end - Style.control, y: top)
-    let right = video.isHidden ? end : video.frame.minX
-    field.frame = NSRect(x: x, y: top, width: max(0, end - x), height: Style.control)
-    icon.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16)
+    tools.isHidden = next > last
+    tools.frame = NSRect(x: next - edge, y: pieceTop, width: max(0, last + edge - (next - edge)), height: Style.piece)
+    let end = (tools.isHidden ? library : tools).frame.minX - Style.gap
+    let width = min(AddressRow.widest, max(0, end - x))
+    field.frame = NSRect(x: max(x, min(end - width, ((bounds.width - width) / 2).rounded())), y: pieceTop, width: width, height: Style.piece) // In the middle of the window, if nothing is there
+    bookmark.frame.origin = NSPoint(x: field.frame.maxX - edge - Style.control, y: top)
+    icon.frame = NSRect(x: Style.gap + edge, y: (Style.piece - 16) / 2, width: 16, height: 16)
     let text = icon.frame.maxX + Style.gap
-    address.frame = NSRect(x: text, y: (Style.control - height) / 2, width: max(0, right - x - text - Style.gap), height: height)
+    address.frame = NSRect(x: text, y: (Style.piece - height) / 2, width: max(0, width - text - (bookmark.isHidden ? Style.gap : edge + Style.control + Style.tight)), height: height)
   }
 }

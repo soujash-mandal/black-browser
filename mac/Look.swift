@@ -48,6 +48,9 @@ enum Backdrop: String, CaseIterable {
   var title: String { rawValue.capitalized }
   var look: NSAppearance? { self == .dusk ? Style.night : nil } // Dusk is dark in both themes
 
+  private static let duskColors = [0x943f33, 0x6d3a5c, 0x2a2a55, 0x10142e].map(Style.hex)
+  var top: NSColor? { self == .dusk ? Backdrop.duskColors.last : nil } // For the bars above it
+
   /// From the bottom up. The layer must not be in a view that is upside down.
   func paint(_ layer: CAGradientLayer) {
     layer.backgroundColor = Style.ground.cgColor
@@ -64,7 +67,7 @@ enum Backdrop: String, CaseIterable {
       layer.startPoint = CGPoint(x: 0.5, y: 0)
       layer.endPoint = CGPoint(x: 0.5, y: 1)
       layer.locations = [0, 0.28, 0.6, 1]
-      layer.colors = [0x943f33, 0x6d3a5c, 0x2a2a55, 0x10142e].map { Style.hex($0).cgColor }
+      layer.colors = Backdrop.duskColors.map(\.cgColor)
     }
   }
 }
