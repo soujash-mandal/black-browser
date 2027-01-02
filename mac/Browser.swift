@@ -501,7 +501,7 @@ final class BrowserWindow: NSWindow {
   @objc func goHome(_ sender: Any?) {
     let wasHome = !home.isHidden
     go(to: OwnPage.home.url)
-    home.folder = nil
+    home.open = nil
     if wasHome { home.logo.play() } // Else it did as it appeared
     focusAddress(nil)
   }

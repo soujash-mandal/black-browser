@@ -39,6 +39,27 @@ import WebKit
     return known[site]! ?? globe
   }
 
+  private static var letters: [String: NSImage] = [:]
+  private static let paints: [NSColor] = [.systemBlue, .systemPink, .systemOrange, .systemGreen, .systemPurple, .systemTeal, .systemIndigo, .systemRed]
+
+  /// For a shortcut: its icon, or the first letter of its name on a colour until the site was visited.
+  static func face(of bookmark: Bookmark) -> NSImage? {
+    let icon = known(for: bookmark.url)
+    guard icon === globe, let letter = bookmark.title.first(where: { $0.isLetter || $0.isNumber })?.uppercased() else { return icon }
+    let site = site(of: bookmark.url.host), key = letter + site
+    if let image = letters[key] { return image }
+    let paint = paints[site.utf8.reduce(0) { ($0 * 31 + Int($1)) % 9973 } % paints.count] // The same one each time
+    let image = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { all in
+      paint.setFill()
+      NSBezierPath(roundedRect: all, xRadius: 7, yRadius: 7).fill()
+      let text = NSAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 20, weight: .semibold), .foregroundColor: NSColor.white]), size = text.size()
+      text.draw(at: NSPoint(x: (all.width - size.width) / 2, y: (all.height - size.height) / 2))
+      return true
+    }
+    letters[key] = image
+    return image
+  }
+
   static func remember(_ icon: NSImage, for host: String) {
     let site = site(of: host)
     guard History.shared.has(site) else { return }

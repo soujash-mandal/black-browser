@@ -284,12 +284,12 @@ final class VideoPanel: NSPanel, NSWindowDelegate {
 }
 
 /// What menus are made of, so macOS also follows the settings for transparency and contrast.
-@MainActor func glass(around content: NSView) -> NSView {
+@MainActor func glass(around content: NSView, radius: CGFloat = 13) -> NSView {
   content.autoresizingMask = [.width, .height]
   #if compiler(>=6.2) // Older versions of Xcode don't know it
   if #available(macOS 26, *) {
     let glass = NSGlassEffectView()
-    glass.cornerRadius = 13
+    glass.cornerRadius = radius
     glass.contentView = content
     return glass
   }

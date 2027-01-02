@@ -23,6 +23,7 @@ enum Style {
   static let border = color(gray(0.3), hex(0xd3d3d6))
   static let divider = color(gray(0.18), hex(0xd3d3d6)) // Between two parts of a page
   static let under = color(.clear, hex(0xd3d3d6)) // Below the address row. In dark, that stands out by itself
+  static let shade = color(NSColor(white: 0, alpha: 0.35), NSColor(white: 0, alpha: 0.12)) // Over what is behind an open folder
   static let hover = tint(0.08, 0.06) // Under the mouse
   static let chosen = tint(0.14, 0.08)
   static let suggested = tint(0.16, 0.08) // The suggestion that the keyboard is at
