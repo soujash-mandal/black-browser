@@ -14,7 +14,7 @@ mac/build.sh
 open "mac/build/Simple Browser.app"
 ```
 
-It starts empty. Type a web address, such as `example.com`, or words to search for, and press Return. Searches go to [DuckDuckGo](https://duckduckgo.com), unless you choose Google, Bing or Brave Search in Settings. The logo of the one you use shows in the address bar when what you type is a search. An empty tab shows your own shortcuts, up to 12. Click **Add Shortcut** to add a site, drag one to move it, and use its three dots to edit or remove it. Nothing is added by itself. The house in the top bar brings you back there from any page. A speaker on a tab shows that it is playing sound. With many tabs only their icons show, and when those don't fit either, scroll over them to see the rest.
+It starts empty. Type a web address, such as `example.com`, or words to search for, and press Return. Searches go to [DuckDuckGo](https://duckduckgo.com), unless you choose Google, Bing or Brave Search in Settings. The logo of the one you use shows in the address bar when what you type is a search. An empty tab shows your own shortcuts, up to 12. Click **Add Shortcut** to add a site, drag one to move it, and use its three dots to edit or remove it. Nothing is added by itself. The house in the top bar brings you back there from any page, and starts it afresh if you are there already. A speaker on a tab shows that it is playing sound. With many tabs only their icons show, and when those don't fit either, scroll over them to see the rest.
 
 | Shortcut | Action |
 | --- | --- |

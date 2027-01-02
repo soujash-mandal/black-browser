@@ -379,9 +379,11 @@ final class BrowserWindow: NSWindow {
 
   // MARK: The app's own pages
 
-  /// In the active tab, so Back leads to the page that was there.
+  /// In the active tab, so Back leads to the page that was there. At home already, it starts afresh, so the click shows.
   @objc func goHome(_ sender: Any?) {
-    if !active.isEmpty || !active.error.isEmpty { go(to: OwnPage.home.url) }
+    let wasHome = !home.isHidden
+    go(to: OwnPage.home.url)
+    if wasHome { home.logo.play() } // Else it did as it appeared
     focusAddress(nil)
   }
 
