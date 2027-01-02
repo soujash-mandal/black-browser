@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-@MainActor final class Tab {
+@MainActor final class Tab: NSObject {
   let page: WKWebView
   let view = TabView()
   var icon: NSImage?
@@ -19,12 +19,14 @@ import WebKit
   let opened = Date()
   var isCleared = false // The history was cleared, so the pages to go back to are not written to a file any more
   var isAsked = false // Someone wanted this tab, or has used it
+  var isStale = false // From before a plugin was turned on again
   var press: NewTabs.Press? // The last click on this page
   var triedTab: Date? // When the page last opened a tab, or tried to
   var isFollowing = false // On its way to what was clicked
   var stopped = "" // The ad site that the page tried to go to
   var videos: [String: Video] = [:] // One for each frame that has one
   let download = VideoDownload()
+  weak var browser: Browser?
   var watching: [NSKeyValueObservation] = []
   var sound: PageSound?
   weak var sheet: NSWindow? // A question from the page that is waiting for an answer
@@ -50,6 +52,7 @@ import WebKit
 
   init(_ configuration: WKWebViewConfiguration) {
     page = PageView(frame: .zero, configuration: configuration)
+    super.init()
     page.allowsBackForwardNavigationGestures = true
     download.tab = self
   }
@@ -176,6 +179,7 @@ final class BrowserWindow: NSWindow {
     }
     suggestions.onPick = { [weak self] in self?.open($0.url) }
     window.makeKeyAndOrderFront(nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(showPlugins), name: Plugins.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(collectionsChanged), name: Collections.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(bookmarksChanged), name: Bookmarks.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(adsChanged), name: AdBlocker.changed, object: nil)
@@ -183,6 +187,7 @@ final class BrowserWindow: NSWindow {
     NotificationCenter.default.addObserver(self, selector: #selector(showVideoTools), name: Collections.progress, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(pageSizeChanged), name: PageSize.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(placeTabs), name: TabPosition.changed, object: nil)
+    Plugins.opened(self)
     newTab(nil)
   }
 
@@ -261,11 +266,26 @@ final class BrowserWindow: NSWindow {
     update()
   }
 
+  /// For a plugin. Its own pages need the configuration that comes with it.
+  func openTab(_ url: URL?, with own: WKWebViewConfiguration?, inFront: Bool) -> Tab {
+    own?.userContentController = WKUserContentController()
+    let tab = addTab(own ?? makeConfiguration(), inFront: inFront)
+    tab.isAsked = true
+    if let url {
+      tab.chosen = url
+      tab.page.load(URLRequest(url: url))
+      if inFront { row.address.abortEditing(); window.makeFirstResponder(tab.page) }
+    }
+    update()
+    return tab
+  }
+
   private func makeConfiguration() -> WKWebViewConfiguration {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = Browser.dataStore
     configuration.applicationNameForUserAgent = UserAgent.name
     configuration.setURLSchemeHandler(OwnPageLoader.shared, forURLScheme: OwnPage.scheme)
+    Plugins.prepare(configuration)
     return configuration
   }
 
@@ -273,10 +293,12 @@ final class BrowserWindow: NSWindow {
     Describer.add(to: configuration.userContentController)
     Media.prepare(configuration)
     NewTabs.add(to: configuration.userContentController)
+    Plugins.add(to: configuration.userContentController)
     AdBlocker.prepare(configuration.userContentController, for: nil)
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false // Only after a click
     configuration.preferences.isElementFullscreenEnabled = true // For videos
     let tab = Tab(configuration)
+    tab.browser = self
     tab.download.browser = self
     tab.page.navigationDelegate = self
     tab.page.uiDelegate = self
@@ -284,19 +306,25 @@ final class BrowserWindow: NSWindow {
     tab.page.frame = content.bounds
     tab.page.autoresizingMask = [.width, .height]
     content.addSubview(tab.page)
-    let changed: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.update() } }
+    let changed: @Sendable (Plugins.Change?) -> Void = { [weak self, weak tab] what in
+      MainActor.assumeIsolated {
+        if let tab, let what { Plugins.changed(tab, what) }
+        self?.update()
+      }
+    }
     tab.watching = [
-      tab.page.observe(\.title) { _, _ in changed() },
-      tab.page.observe(\.url) { _, _ in changed() },
-      tab.page.observe(\.isLoading) { _, _ in changed() },
-      tab.page.observe(\.canGoBack) { _, _ in changed() },
-      tab.page.observe(\.canGoForward) { _, _ in changed() },
+      tab.page.observe(\.title) { _, _ in changed(.title) },
+      tab.page.observe(\.url) { _, _ in changed(.url) },
+      tab.page.observe(\.isLoading) { _, _ in changed(.loading) },
+      tab.page.observe(\.canGoBack) { _, _ in changed(nil) },
+      tab.page.observe(\.canGoForward) { _, _ in changed(nil) },
     ]
     tab.sound = PageSound(tab.page) { [weak self] in self?.update() }
     tab.view.onSelect = { [weak self, weak tab] in if let tab { self?.select(tab) } }
     tab.view.onClose = { [weak self, weak tab] in if let tab { self?.close(tab) } }
     tabs.append(tab)
     strip.tabs = tabs.map(\.view)
+    Plugins.opened(tab)
     if inFront { select(tab) } else { update() }
     return tab
   }
@@ -304,7 +332,9 @@ final class BrowserWindow: NSWindow {
   func select(_ tab: Tab) {
     panel.hide()
     picker.hide()
+    let old = active
     active = tab
+    Plugins.selected(tab, after: old)
     suggestions.hide()
     row.address.abortEditing()
     window.makeFirstResponder(nil) // Or macOS gives the keys of a view that gets hidden to the address, with the old tab's address in it
@@ -345,11 +375,24 @@ final class BrowserWindow: NSWindow {
     for item in list.backList + [item] + list.forwardList { active.visited.setObject(item.url as NSURL, forKey: item) } // These were visits before
   }
 
+  /// Reloads the active tab in a new page, as WebKit doesn't let a plugin that was turned on again send anything to the pages from before.
+  private func renew(_ old: Tab) {
+    guard old === active, let index = tabs.firstIndex(where: { $0 === old }) else { return }
+    let tab = addTab(makeConfiguration(), inFront: false)
+    var saved = SavedTab(old)
+    if old.isCleared { saved.state = nil }
+    (tab.saved, tab.icon, tab.iconSite, tab.opener, tab.isAsked) = (saved, old.icon, old.iconSite, old.opener, old.isAsked)
+    moveTab(tabs.count - 1, to: index)
+    select(tab)
+    close(old)
+  }
+
   func close(_ tab: Tab) {
     guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
     tab.dismissSheet()
     if tabs.count == 1 { return window.close() }
     tabs.remove(at: index)
+    Plugins.closed(tab)
     tab.watching = []
     tab.own?.view.stop()
     tab.own?.view.removeFromSuperview()
@@ -360,6 +403,7 @@ final class BrowserWindow: NSWindow {
 
   private func moveTab(_ from: Int, to: Int) {
     tabs.insert(tabs.remove(at: from), at: to)
+    Plugins.moved(tabs[to], from: from, in: self)
     strip.tabs = tabs.map(\.view)
     update()
   }
@@ -430,6 +474,22 @@ final class BrowserWindow: NSWindow {
     showUpdate()
     bookmarks.show(Bookmarks.shared.all) // An icon may have arrived
     showVideoTools()
+    showPlugins()
+  }
+
+  // MARK: Plugins
+
+  @objc func showPlugins() {
+    guard let active else { return }
+    row.showPlugins(Plugins.faces(for: active))
+    row.showStore(Plugins.storeButton(for: active))
+    Plugins.showStoreButton(in: active)
+  }
+  @objc func pressPlugin(_ sender: Any?) {
+    suggestions.hide()
+    panel.hide()
+    picker.hide()
+    if let id = (sender as? PluginButton)?.id ?? (sender as? NSMenuItem)?.representedObject as? String { Plugins.press(id, in: self) }
   }
 
   // MARK: The app's own pages
@@ -896,6 +956,11 @@ final class BrowserWindow: NSWindow {
   func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
     if OwnPage.has(action.request.url) { return decisionHandler(mayOpen(action, in: page) ? .allow : .cancel) }
     if action.targetFrame?.isMainFrame != false, stopAd(action, in: page) || holds(action, in: page) { return decisionHandler(.cancel) }
+    if action.navigationType == .reload, action.targetFrame?.isMainFrame == true, active.page === page, active.isStale, !active.download.isRunning, active.request?.httpMethod ?? "GET" == "GET" {
+      let tab = active!
+      DispatchQueue.main.async { self.renew(tab) }
+      return decisionHandler(.cancel)
+    }
     if action.targetFrame?.isMainFrame == true {
       tabs.first { $0.page === page }?.request = action.request
       AdBlocker.prepare(page.configuration.userContentController, for: action.request.url)
@@ -1035,7 +1100,7 @@ final class BrowserWindow: NSWindow {
 
   func windowDidMove(_ notification: Notification) { suggestions.hide() }
   func windowDidResignKey(_ notification: Notification) { suggestions.pause() }
-  func windowDidBecomeKey(_ notification: Notification) { resumeSuggestions(); showUpdate() }
+  func windowDidBecomeKey(_ notification: Notification) { resumeSuggestions(); showUpdate(); Plugins.focused(self) }
   func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide(); picker.hide() }
 
   func windowDidResize(_ notification: Notification) {
@@ -1054,6 +1119,7 @@ final class BrowserWindow: NSWindow {
 
   func windowWillClose(_ notification: Notification) {
     onClosing()
+    Plugins.closed(self)
     suggestions.hide()
     panel.hide()
     for tab in tabs { tab.dismissSheet(); tab.watching = []; tab.own?.view.stop(); tab.page.removeFromSuperview() }

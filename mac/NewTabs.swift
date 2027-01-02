@@ -230,6 +230,8 @@ extension Browser {
       menu.insertItem(item(card.isVideo ? "Open Video in New Tab" : "Open Link in New Tab", card.link), at: 0)
       menu.insertItem(.separator(), at: 1)
     }
+    let more = Plugins.menuItems(for: tab)
+    if !more.isEmpty { menu.items += [.separator()] + more }
   }
 
   /// For a page that opens a new tab. Nothing if the tab has to wait.

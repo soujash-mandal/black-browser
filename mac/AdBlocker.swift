@@ -36,6 +36,7 @@ import WebKit
     controller.addUserScript(Describer.script)
     controller.addUserScript(Media.script)
     controller.addUserScript(NewTabs.script)
+    controller.addUserScript(Plugins.script)
     guard on else { return }
     lists.forEach(controller.add)
     controller.addUserScript(youtube)

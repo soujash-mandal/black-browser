@@ -258,6 +258,47 @@ class OpenerButton: IconButton {
   }
 }
 
+/// For a plugin: its own icon, and the few letters or digits that it wants to show.
+final class PluginButton: OpenerButton {
+  let id: String
+  private let badge = NSTextField(labelWithString: "")
+
+  init(_ id: String, _ target: AnyObject, _ action: Selector) {
+    self.id = id
+    super.init("puzzlepiece.extension", "", target, action)
+    badge.font = .systemFont(ofSize: 8, weight: .bold)
+    badge.textColor = .white
+    badge.alignment = .center
+    badge.wantsLayer = true
+    badge.layer?.cornerRadius = 3
+    addSubview(badge)
+    repaint()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  static func small(_ icon: NSImage) -> NSImage {
+    let image = icon.copy() as? NSImage ?? icon
+    image.size = NSSize(width: 16, height: 16)
+    return image
+  }
+
+  func show(_ face: PluginFace) {
+    if let icon = face.icon { image = PluginButton.small(icon) }
+    toolTip = face.label
+    setAccessibilityLabel(face.badge.isEmpty ? face.label : "\(face.label), \(face.badge)")
+    isEnabled = face.isEnabled
+    badge.stringValue = face.badge
+    badge.isHidden = face.badge.isEmpty
+    let wide = min(bounds.width, ceil(badge.intrinsicContentSize.width) + 2)
+    badge.frame = NSRect(x: bounds.width - wide, y: bounds.height - 11, width: wide, height: 11)
+  }
+
+  override func paint() {
+    super.paint()
+    badge.layer?.backgroundColor = Style.accent.cgColor
+  }
+}
+
 /// For the newer build that is waiting. It shares a plate with the menu's button. Hidden when there is none.
 final class UpdateButton: IconButton {
   init(_ target: AnyObject, _ action: Selector) {
@@ -895,6 +936,8 @@ final class AddressRow: BarView {
   let video: OpenerButton, download: DownloadButton, save, collection, star: IconButton
   private var wanted: [IconButton] = [] // Those that the page has a use for
   var start = Style.gap { didSet { needsLayout = true } } // Further in when the window buttons are beside it
+  private var plugins: [PluginButton] = []
+  private(set) var store: TextButton? // Adds the extension that a page of the Chrome Web Store is about
   let field = BarView(Style.field)
   let under = BarView(Style.under) // Not while the bookmarks are below
   let icon: NSImageView = FieldIcon() // The site's or the search engine's, at the start of the field
@@ -969,6 +1012,28 @@ final class AddressRow: BarView {
     self.collection.setAccessibilityLabel(self.collection.toolTip)
   }
 
+  func showPlugins(_ faces: [PluginFace]) {
+    if faces.map(\.id) != plugins.map(\.id) {
+      plugins.forEach { $0.removeFromSuperview() }
+      plugins = faces.map { PluginButton($0.id, address.target!, #selector(Browser.pressPlugin(_:))) }
+      plugins.forEach(addSubview)
+      needsLayout = true
+    }
+    for (button, face) in zip(plugins, faces) { button.show(face) }
+  }
+
+  func showStore(_ new: (title: String, isEnabled: Bool)?) {
+    guard new?.title != store?.title else { return }
+    store?.removeFromSuperview()
+    store = new.map { new in TextButton(new.title) { [weak self] in if let browser = self?.address.target as? Browser { Plugins.addFromStore(in: browser) } } }
+    store?.isEnabled = new?.isEnabled == true
+    if let store { addSubview(store) }
+    needsLayout = true
+  }
+
+  /// Nothing if it has no room.
+  func pluginButton(_ id: String) -> NSButton? { plugins.first { $0.id == id && !$0.isHidden } }
+
   /// Cmd+Return opens what is typed in a new tab.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if [36, 76].contains(event.keyCode), event.modifierFlags.contains(.command), address.currentEditor() != nil, let browser = address.target as? Browser {
@@ -1001,7 +1066,23 @@ final class AddressRow: BarView {
     let left = save.frame.minX - Style.tight - Style.control
     download.isHidden = left - Style.gap - x < 160
     download.frame.origin = NSPoint(x: download.isHidden ? save.frame.minX : left, y: top)
-    let end = download.frame.minX - Style.gap
+    var next = download.frame.minX
+    if let store {
+      let wide = store.fittingSize.width
+      store.isHidden = next - wide - 2 * Style.gap - x < 160
+      if !store.isHidden {
+        next -= Style.gap + wide
+        store.frame = NSRect(x: next, y: top, width: wide, height: Style.control)
+      }
+    }
+    let fits = max(0, Int((next - Style.gap - x - 240) / (Style.control + Style.tight)))
+    for (index, button) in plugins.enumerated().reversed() { // The first ones keep their places
+      button.isHidden = index >= fits
+      if button.isHidden { continue }
+      next -= Style.tight + Style.control
+      button.frame.origin = NSPoint(x: next, y: top)
+    }
+    let end = next - Style.gap
     var right = end
     let count = max(0, Int((end - x - 160) / Style.control))
     let shown = [star, video].filter(wanted.contains).prefix(count)

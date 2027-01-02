@@ -101,6 +101,17 @@ Windows to sign in or pay with well-known services, such as Google and PayPal, s
 
 If a site doesn't work, turn off **View > Block Ads on This Site**. That is remembered for the site.
 
+## Plugins
+
+Plugins are extensions made for Chrome or Safari. They need macOS 15.4 or newer. In Settings, click **Find Plugins** in the Plugins tile to open the Chrome Web Store. On an extension's page there, click **Add to Simple Browser**, on the page or beside the address. **Add From a File…** takes an extension's folder, the one with `manifest.json` in it, or its ZIP file. The app first says which sites the plugin can read and change, and what else it can do. Add only plugins that you trust.
+
+- Its button shows beside the address. In a narrow window, those without room are in the menu with three dots, under **Plugins**. What a plugin adds to the right-click menu shows there too.
+- In Settings you can turn a plugin off, open its options, or remove it with all that it saved. Pages that are open change when you reload them. Turning it off also closes its own tabs, and turning it on again can take a few seconds.
+- If a plugin later wants to do more than you allowed, the app asks.
+
+WebKit doesn't have everything that Chrome has, so some plugins work only in part or not at all. Keyboard shortcuts of plugins, and plugins that need another app on your Mac, don't work. The app doesn't update plugins: to update one, remove it and add it again.
+The app keeps its own copy of each plugin, in `~/Library/Application Support/Simple Browser/plugins`.
+
 ## Video tools
 
 Two buttons are for the video of a page. The one with a play symbol shows in the address bar while there is one, and has the speed and the floating video. The one with an arrow, beside the address bar, has the download, and is grey while there is nothing to download:

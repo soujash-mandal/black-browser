@@ -287,3 +287,51 @@ final class SwitchRow: BarView, TilePart {
     text.frame = NSRect(x: -2, y: 4, width: max(0, button.frame.minX - Style.gap), height: 16)
   }
 }
+
+/// A plugin, with what it may do and the switch and buttons for it.
+final class PluginRow: BarView, TilePart {
+  struct Facts: Equatable {
+    let plugin: Plugin, about: String, hasOptions: Bool
+    @MainActor init(_ plugin: Plugin) { (self.plugin, about, hasOptions) = (plugin, plugin.isOn ? Plugins.about(plugin) : "Off", Plugins.hasOptions(plugin)) }
+  }
+
+  let controls: [NSControl] // From left to right
+  private let icon = NSImageView(), name: NSTextField, about: NSTextField
+
+  init(_ facts: Facts, in browser: Browser) {
+    let plugin = facts.plugin
+    let options = facts.hasOptions ? TextButton("Options", "Options of \(plugin.name)") { [weak browser] in if let browser { Plugins.openOptions(plugin, in: browser) } } : nil
+    let remove = TextButton("Remove…", "Remove \(plugin.name)") { [weak browser] in if let browser { Plugins.remove(plugin, in: browser) } }
+    let button = SwitchButton(plugin.name, { Plugins.all.first { $0.id == plugin.id }?.isOn == true }) { [weak browser] in if let browser { Plugins.toggle(plugin, in: browser) } }
+    controls = [options, remove, button].compactMap { $0 }
+    name = label(plugin.name, 13, wraps: false)
+    about = label(facts.about, 12, color: Style.dim, wraps: false)
+    super.init()
+    for text in [name, about] {
+      text.lineBreakMode = .byTruncatingTail
+      text.toolTip = text.stringValue
+    }
+    icon.image = Plugins.icon(of: plugin) ?? NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)
+    icon.imageScaling = .scaleProportionallyUpOrDown
+    icon.contentTintColor = Style.dim
+    icon.setAccessibilityElement(false)
+    ([icon, name, about] + controls).forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+  func height(_ width: CGFloat) -> CGFloat { 36 }
+
+  override func layout() {
+    super.layout()
+    var right = bounds.width
+    for control in controls.reversed() {
+      let size = control.fittingSize
+      right -= size.width
+      control.frame = NSRect(x: right, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+      right -= Style.gap
+    }
+    icon.frame = NSRect(x: 0, y: 6, width: 24, height: 24)
+    name.frame = NSRect(x: 32, y: 1, width: max(0, right - 32), height: 17)
+    about.frame = NSRect(x: 32, y: 19, width: max(0, right - 32), height: 16)
+  }
+}

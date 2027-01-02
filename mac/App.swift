@@ -27,13 +27,15 @@ import AppKit
     NSWindow.allowsAutomaticWindowTabbing = false // The app has its own tabs
     Theme.chosen.use()
     NSApp.mainMenu = makeMenu()
-    let saved = SavedWindow.take()
-    if saved.isEmpty { newWindow(nil) }
-    for (index, window) in saved.enumerated().reversed() { // The front one last
-      newWindow(nil)
-      browsers.last?.restore(window, isFront: index == 0)
+    Plugins.start { [self] in
+      let saved = SavedWindow.take()
+      if saved.isEmpty { newWindow(nil) }
+      for (index, window) in saved.enumerated().reversed() { // The front one last
+        newWindow(nil)
+        browsers.last?.restore(window, isFront: index == 0)
+      }
+      NSApp.activate(ignoringOtherApps: true)
     }
-    NSApp.activate(ignoringOtherApps: true)
   }
 
   func applicationDidBecomeActive(_ notification: Notification) { browsers.forEach { $0.resumeSuggestions(); $0.showUpdate() } }
@@ -178,6 +180,21 @@ import AppKit
       .separator(),
       version,
     ]
+    let faces = browser.active.map(Plugins.faces) ?? []
+    if !faces.isEmpty { // For those that have no room in the bar
+      let plugins = NSMenu(title: "Plugins"), holder = NSMenuItem(title: "Plugins", action: nil, keyEquivalent: "")
+      plugins.autoenablesItems = false
+      plugins.items = faces.map { face in
+        let press = item(face.label, #selector(Browser.pressPlugin(_:)), "")
+        press.representedObject = face.id
+        press.image = face.icon.map { PluginButton.small($0) }
+        press.isEnabled = face.isEnabled
+        press.target = browser
+        return press
+      }
+      holder.submenu = plugins
+      menu.insertItem(holder, at: menu.indexOfItem(withTarget: nil, andAction: #selector(Browser.openSettings(_:))))
+    }
     if let new {
       let wait = Update.hasToWait
       let update = NSMenuItem(title: "Update to \(new.name)" + (wait ? " After the Download" : ""), action: wait ? nil : #selector(updateApp(_:)), keyEquivalent: "")
