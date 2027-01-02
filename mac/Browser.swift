@@ -5,7 +5,7 @@ import WebKit
   let page: WKWebView
   let view = TabView()
   var icon: NSImage?
-  var color: NSColor? // Of the page, for the bars
+  var color: NSColor?, mainColor: NSColor? // At the top of the page and of the site, for the bars
   var iconSite = "" // The site the icon belongs to
   var clicked: (what: String, url: String)? // The last click, for Copy for AI
   var error = ""
@@ -460,17 +460,26 @@ final class BrowserWindow: NSWindow {
     }
   }
 
-  /// The old colour stays until the new page has one.
+  /// The old colours stay until the new page has some.
   private func showColor() {
-    let shown = !home.isHidden ? Backdrop.chosen.top : active.page.isHidden ? nil : active.color
+    let isHome = !home.isHidden, hasPage = !isHome && !active.page.isHidden
+    let shown = isHome ? Backdrop.chosen.top : hasPage ? active.color : nil, main = hasPage ? active.mainColor : nil
     if shown != barColor {
       barColor = shown
-      for case let bar as ColorView in [strip, row, bookmarks, window.contentView] { bar.color = BarColor.fit(shown) }
+      let (color, look) = BarColor.fit(shown)
+      for case let bar as ColorView in [strip, row, bookmarks, window.contentView] { bar.color = color }
+      let buttons = [.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) } + titleBar.fullScreenButtons
+      for bar in [row, bookmarks] + buttons as [NSView] { bar.appearance = look } // Not the window, or the page would change too
+      strip.look = look
     }
-    guard !active.page.isHidden else { return }
-    BarColor.read(active.page) { [weak self, weak active] color in
-      guard let self, let active, active.color != color else { return }
-      active.color = color
+    if strip.main != main { strip.main = main }
+  }
+
+  @objc private func readColor() {
+    guard let active, !active.page.isHidden else { return }
+    BarColor.read(active.page) { [weak self, weak active] color, main in
+      guard let self, let active, active.color != color || active.mainColor != main else { return }
+      (active.color, active.mainColor) = (color, main)
       if active === self.active { showColor() }
     }
   }
@@ -506,6 +515,9 @@ final class BrowserWindow: NSWindow {
       if isArriving { focusAddress(nil) }
     }
     showColor()
+    readColor()
+    NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(readColor), object: nil)
+    perform(#selector(readColor), with: nil, afterDelay: 1.5) // Many sites fill their page only then
     showIcon()
     showUpdate()
     bookmarks.show(Bookmarks.shared.all) // An icon may have arrived

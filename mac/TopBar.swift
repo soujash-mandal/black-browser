@@ -12,7 +12,7 @@ enum Style {
 
   // Each colour is for dark, then for light. They follow the view they are drawn in.
   static let strip = color(gray(0.09), hex(0xe4e4e6)) // The bars, in the pictures of the settings
-  static let onGlass = color(gray(0.78), hex(0x48484c)) // The names and the address there. Stronger than dim, as the page's colour is behind it
+  static let onGlass = color(gray(0.9), hex(0x48484c)) // The names and the address there. Stronger than dim, as the page's colour is behind it
   static let front = color(gray(0.18), hex(0xfbfbfc)) // What comes over a page. Also the selected tab and the address, where macOS has no Liquid Glass
   static let page = color(gray(0.09), .white) // The app's own pages
   static let raised = color(gray(0.18), hex(0xebebed)) // Fields, buttons and cards on those
@@ -22,6 +22,7 @@ enum Style {
   static let hint = color(.placeholderTextColor, hex(0x616165)) // In an empty field
   static let border = color(gray(0.3), hex(0xd3d3d6))
   static let split = tint(0.26, 0.2) // Between Back and Forward
+  static let arrow = color(.white, hex(0x1f1f21)), arrowOff = tint(0.6, 0.6) // Back and Forward. macOS makes a button that is off fainter still
   static let divider = color(gray(0.18), hex(0xd3d3d6)) // Between two parts of a page
   static let shade = color(NSColor(white: 0, alpha: 0.35), NSColor(white: 0, alpha: 0.12)) // Over what is behind an open folder
   static let hover = tint(0.08, 0.06) // Under the mouse
@@ -430,6 +431,35 @@ private final class CloseButton: IconButton {
   }
 }
 
+/// Back or Forward, with the measures and colours of Finder's.
+private final class ArrowButton: IconButton {
+  var onLight: () -> Void = {}
+  private(set) var isLit = false
+  private let light = CALayer(), isBack: Bool
+
+  init(_ symbol: String, _ label: String, _ target: AnyObject, _ action: Selector, isBack: Bool) {
+    self.isBack = isBack
+    super.init(symbol, label, target, action, size: 16)
+    light.cornerRadius = 14
+    layer?.insertSublayer(light, at: 0)
+    guard let arrow = image else { return }
+    image = NSImage(size: NSSize(width: arrow.size.width + 2, height: arrow.size.height), flipped: false) { arrow.draw(in: NSRect(x: isBack ? 2 : 0, y: 0, width: $0.width - 2, height: $0.height)); return true } // A little closer to the line
+    image?.isTemplate = true
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layout() {
+    super.layout()
+    light.frame = NSRect(x: isBack ? 4 : 2, y: 4, width: 30, height: 28)
+  }
+  override func paint() {
+    isLit = isEnabled && (hovered || pressed)
+    light.backgroundColor = isLit ? (pressed ? Style.buttonPressed : Style.buttonHover).cgColor : nil
+    contentTintColor = isEnabled ? Style.arrow : Style.arrowOff
+    onLight()
+  }
+}
+
 #if compiler(>=6.2) // Older versions of Xcode don't know it
 @available(macOS 26, *) private final class PlateGlass: NSGlassEffectView {
   var movesWindow = false
@@ -741,6 +771,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
       drop()
       plus.isRow = isSide
       island.isHidden = !isSide
+      showMain()
       tabs.forEach { $0.needsDisplay = true }
       clearSearch()
     }
@@ -752,7 +783,16 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   private let fade = CAGradientLayer() // At an end with more tabs
   private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
   let plus: NewTabButton
+  var look: NSAppearance? { didSet { showMain() } } // For names on the page's colour
+  var main: NSColor? { didSet { showMain() } } // Of the site
+  private func showMain() {
+    let (color, look) = BarColor.fit(main, onDark: self.look.map(Style.isDark) ?? false), isTinted = isSide && main != nil
+    appearance = isTinted ? look : self.look
+    stain.isHidden = !isTinted
+    stain.color = color
+  }
   private let island = glassPlate(Style.island, movesWindow: true) // Behind them all at a side
+  private let stain = BarView() // Behind that, in the site's colour. A tint of the glass itself turns grey in a window that is not in front
   // At a side, above the tabs
   let search = NSTextField()
   private let field = BarView(Style.hover), glass = FieldIcon(), none = label("No tabs found", 12, color: Style.onGlass, wraps: false)
@@ -764,8 +804,12 @@ final class TabStrip: BarView, NSTextFieldDelegate {
     super.init(Style.ground)
     row.clipsToBounds = true
     island.isHidden = true
-    island.autoresizingMask = [.width, .height]
-    addSubview(island)
+    stain.isHidden = true
+    stain.layer?.cornerRadius = Style.island
+    for plate in [stain, island] {
+      plate.autoresizingMask = [.width, .height]
+      addSubview(plate)
+    }
     addSubview(row)
     addSubview(plus)
     field.layer?.cornerRadius = Style.radius
@@ -1030,7 +1074,10 @@ private final class AddressField: NSTextField {
 
 /// Back, forward, reload, home, the address, what can be done with the page, and the menu.
 final class AddressRow: BarView {
-  let back, forward, home: IconButton
+  let home: IconButton
+  private let backArrow, forwardArrow: ArrowButton
+  var back: IconButton { backArrow }
+  var forward: IconButton { forwardArrow }
   let reload: ReloadButton
   let address: NSTextField = AddressField()
   let menuButton, pluginsButton: OpenerButton
@@ -1049,8 +1096,8 @@ final class AddressRow: BarView {
   let icon: NSImageView = FieldIcon() // The site's or the search engine's, at the start of the field
 
   init(_ browser: Browser) {
-    back = IconButton("chevron.left", "Back", browser, #selector(Browser.goBack(_:)), size: 16)
-    forward = IconButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)), size: 16)
+    backArrow = ArrowButton("chevron.left", "Back", browser, #selector(Browser.goBack(_:)), isBack: true)
+    forwardArrow = ArrowButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)), isBack: false)
     reload = ReloadButton(browser, #selector(Browser.reloadOrStop(_:)))
     home = IconButton("house", "Home (⇧⌘H)", browser, #selector(Browser.goHome(_:)))
     menuButton = OpenerButton("ellipsis", "Menu", browser, #selector(Browser.openMenu(_:)))
@@ -1088,12 +1135,11 @@ final class AddressRow: BarView {
     [icon, address].forEach(field.addSubview)
     [back, forward, split, reload, home, field, bookmark, pluginsButton, video, download, save, collection, update, menuButton].forEach(addSubview)
     for case let button as IconButton in subviews { button.layer?.cornerRadius = Style.control / 2 }
-    for (button, left) in [(back, 2), (forward, 0)] as [(IconButton, CGFloat)] {
-      button.layer?.cornerRadius = Style.piece / 2
-      guard let arrow = button.image else { continue }
-      let image = NSImage(size: NSSize(width: arrow.size.width + 2, height: arrow.size.height), flipped: false) { arrow.draw(in: NSRect(x: left, y: 0, width: $0.width - 2, height: $0.height)); return true } // A little closer to the line, as Apple's are
-      image.isTemplate = true
-      button.image = image
+    for arrow in [backArrow, forwardArrow] {
+      arrow.onLight = { [weak self] in
+        guard let self else { return }
+        split.isHidden = backArrow.isLit || forwardArrow.isLit
+      }
     }
   }
   required init?(coder: NSCoder) { fatalError() }
