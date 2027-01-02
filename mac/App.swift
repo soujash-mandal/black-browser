@@ -125,7 +125,7 @@ import AppKit
     return true
   }
 
-  /// The menu of the button with three lines. Its items go to the window in use, as those of the menu bar do.
+  /// The menu of the button with three dots. Its items go to the window in use, as those of the menu bar do.
   func makeMoreMenu(for browser: Browser) -> NSMenu {
     let pages = NSMenu(title: "History")
     pages.items = [item("Show All History", #selector(Browser.openHistory(_:)), "y"), .separator()]
