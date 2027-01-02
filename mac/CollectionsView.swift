@@ -834,7 +834,7 @@ final class Card: BarView {
   private let shade = BarView(NSColor(white: 0, alpha: 0.6)), progressText = NSTextField(labelWithString: ""), bar = ProgressLine()
   private var stop: PanelButton!
   private let name = NSTextField(wrappingLabelWithString: ""), about = NSTextField(labelWithString: "")
-  private(set) var dots: PanelButton!
+  private(set) var dots: OpenerButton!
   private var hovered = false { didSet { showState() } }
   var isChosen = false { didSet { showState() } }
 
@@ -854,9 +854,10 @@ final class Card: BarView {
     picture.contentTintColor = Style.dim
     picture.symbolConfiguration = .init(pointSize: 32, weight: .regular)
     pill = Pill(self, #selector(download))
-    dots = PanelButton("ellipsis", "More", size: 14) { [weak self] in self?.openMenu() }
+    dots = OpenerButton("ellipsis", "More", self, #selector(openMenu)) // Stays lit while its menu is open
     dots.image = MenuButton.dots(2.5)
     dots.contentTintColor = Style.dim
+    dots.setAccessibilityLabel("More")
     stop = PanelButton("xmark", "Stop Download", size: 11) { [weak self] in if let self, let item { owner?.stopDownload(item) } }
     stop.contentTintColor = .white
     progressText.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -956,7 +957,7 @@ final class Card: BarView {
     bar.frame = NSRect(x: 0, y: line, width: shade.bounds.width, height: ProgressLine.height)
     stop.frame.origin = NSPoint(x: shade.bounds.width - Style.control - gap / 2, y: line - Style.control)
     progressText.frame = NSRect(x: gap, y: line - Style.control / 2 - height / 2, width: max(0, stop.frame.minX - gap), height: height)
-    dots.frame.origin = NSPoint(x: bounds.width - Style.control + 12, y: back.frame.maxY + 3) // The dots end with the picture
+    dots.frame.origin = NSPoint(x: bounds.width - Style.control, y: back.frame.maxY + 2) // Whole, as the card cuts off what is past its edge. In line with the first line of the name
     let width = max(0, dots.frame.minX - 2)
     let size = name.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000))
     let lines = min(ceil(size.height), 32)
@@ -967,7 +968,7 @@ final class Card: BarView {
   // MARK: Clicks
 
   @objc private func download() { if let item { owner?.download(item, under: pill) } }
-  private func openMenu() { if let item { owner?.menu(for: item, self).open(under: dots) } }
+  @objc private func openMenu() { if let item { owner?.menu(for: item, self).open(under: dots) } }
 
   override var mouseDownCanMoveWindow: Bool { false }
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point).map { $0 is NSButton ? $0 : self } }
