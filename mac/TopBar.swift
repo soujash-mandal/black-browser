@@ -277,6 +277,45 @@ final class UpdateButton: IconButton {
   }
 }
 
+/// A plus after the last tab. At a side it is a row as wide as the tabs, with its name, and its key under the mouse.
+final class NewTabButton: IconButton {
+  private let icon = NSImageView(), name = label("New Tab", 12, wraps: false), key = label("⌘T", 12, color: Style.dim, wraps: false)
+  var isRow = false {
+    didSet {
+      imagePosition = isRow ? .noImage : .imageOnly
+      if !isRow { frame.size = NSSize(width: Style.control, height: Style.control) }
+      repaint()
+    }
+  }
+
+  init(_ browser: Browser) {
+    super.init("plus", "New Tab", browser, #selector(Browser.newTab(_:)))
+    title = "" // Else macOS writes "Button" when there is no image
+    setAccessibilityLabel("New Tab")
+    icon.image = image
+    [icon, name, key].forEach { $0.setAccessibilityElement(false); addSubview($0) } // The button says it
+    repaint()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+  override func paint() {
+    super.paint()
+    [icon, name].forEach { $0.isHidden = !isRow }
+    key.isHidden = !isRow || !hovered
+    name.textColor = hovered ? Style.text : Style.dim // As in the tabs
+    icon.contentTintColor = name.textColor
+  }
+
+  override func layout() {
+    super.layout()
+    let height = name.intrinsicContentSize.height, wide = ceil(key.intrinsicContentSize.width)
+    icon.frame = NSRect(x: Style.gap, y: (bounds.height - 16) / 2, width: 16, height: 16)
+    key.frame = NSRect(x: bounds.width - Style.gap - wide, y: (bounds.height - height) / 2, width: wide, height: height)
+    name.frame = NSRect(x: icon.frame.maxX + Style.gap, y: key.frame.minY, width: max(0, key.frame.minX - icon.frame.maxX - Style.gap), height: height)
+  }
+}
+
 /// The line of the menu that sets how large the page is. The menu stays open, so it can be clicked again.
 final class ZoomRow: BarView {
   private let browser: Browser
@@ -587,6 +626,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   var position = TabPosition.top {
     didSet {
       drop()
+      plus.isRow = isSide
       clearSearch()
     }
   }
@@ -596,7 +636,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   private let row = BarView() // Only the part of the tabs that fits. Its bounds move when they scroll
   private let fade = CAGradientLayer() // At an end with more tabs
   private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
-  let plus: IconButton
+  let plus: NewTabButton
   // At a side, above the tabs
   let search = NSTextField()
   private let field = BarView(Style.field), glass = FieldIcon(), none = label("No tabs found", 12, color: Style.dim, wraps: false)
@@ -604,7 +644,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   var onLeave: () -> Void = {} // Escape in an empty search
 
   init(_ browser: Browser) {
-    plus = IconButton("plus", "New Tab", browser, #selector(Browser.newTab(_:)))
+    plus = NewTabButton(browser)
     super.init(Style.strip)
     row.clipsToBounds = true
     addSubview(row)
@@ -804,7 +844,8 @@ final class TabStrip: BarView, NSTextFieldDelegate {
     }
     let first = start - Style.radius, long = shown + 2 * Style.radius // With room for the curves of the selected tab
     row.frame = isSide ? NSRect(x: 0, y: first, width: bounds.width, height: long) : NSRect(x: first, y: 0, width: long, height: Style.stripHeight)
-    plus.frame.origin = isSide ? NSPoint(x: 10, y: start + (listed.isEmpty ? TabStrip.sideTab : shown) + Style.tight) : NSPoint(x: start + shown + Style.gap, y: (Style.stripHeight - Style.control) / 2)
+    if isSide { plus.frame = NSRect(x: 0, y: start + (listed.isEmpty ? TabStrip.sideTab : shown), width: bounds.width, height: TabStrip.sideTab).insetBy(dx: Style.gap, dy: 1) } // As if it were the next tab
+    else { plus.frame.origin = NSPoint(x: start + shown + Style.gap, y: (Style.stripHeight - Style.control) / 2) }
     scroll(to: old)
     arrange()
     if let selected, held == nil, seen != (selected, tabs.count, room) { reveal(selected) }
