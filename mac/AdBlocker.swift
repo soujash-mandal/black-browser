@@ -20,6 +20,16 @@ import WebKit
     source: try! String(contentsOf: Bundle.main.url(forResource: "youtube", withExtension: "js")!, encoding: .utf8),
     injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
 
+  /// Sites can slide or fade from one page to the next, as YouTube does with a video. Here a page just appears. Not about ads, but every page needs it.
+  private static let still = WKUserScript(source: """
+    (() => {
+      const skip = (change) => { change?.ready.catch(() => {}); change?.skipTransition(); return change; };
+      const start = Document.prototype.startViewTransition;
+      if (start) Document.prototype.startViewTransition = new Proxy(start, { apply: (run, self, args) => skip(Reflect.apply(run, self, args)) });
+      addEventListener('pagereveal', (event) => skip(event.viewTransition));
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+
   // MARK: Pages
 
   /// Call before a page opens, as sites can be left out.
@@ -37,6 +47,7 @@ import WebKit
     controller.addUserScript(Media.script)
     controller.addUserScript(NewTabs.script)
     controller.addUserScript(Plugins.script)
+    controller.addUserScript(still)
     guard on else { return }
     lists.forEach(controller.add)
     controller.addUserScript(youtube)

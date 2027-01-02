@@ -30,6 +30,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 - The top bar is one piece: one spacing unit, and one background in the page's colour (`BarColor`), also where the tabs are at another side. Glass that shows the desktop was tried, and the owner didn't want the wallpaper's colours there. Nor are there lines between the bars and the page: they blend together. The selected tab, the address and the groups of buttons beside it are pieces of Liquid Glass, with round ends for all but the tab, as in Apple Music. At the left or right, all tabs are on one such piece instead. The owner asked for that. Back and Forward have the exact measures of those in Finder, and the address row is as high as Finder's toolbar.
 - The tabs can be at any side of the window (`TabPosition`). Away from the top they are in `WindowContent`, and the address row takes their place in `TitleBar`.
 - The browser's own pages (history, collections, extensions, settings) open in their own tab at `simple-browser://`, never over a web page.
+- Pages just appear. A site's own slide or fade between pages (View Transitions) is skipped on every site. The owner disliked YouTube's.
 - Address suggestions come only from the local history, never from the network.
 - The new tab page shows only shortcuts that the person added. Never add sites by itself.
 - Shortcut folders look like those in the App Library of an iPhone, and open on glass over the page, not as a page. The owner asked for both.

@@ -89,6 +89,10 @@ The icons of those sites (at most 1,000, with a large one too for a site in your
 You can remove single pages on the history page, or everything with **Clear History**. Cookies stay, so you stay signed in to sites.
 In Settings you can also clear only the last hour or today. That removes the pages you last visited in that time, also if you had been there earlier, as only the last visit is kept.
 
+## Moving between pages
+
+A page just appears. Some sites, such as YouTube, slide or fade from one page to the next, and the app skips that on every site. Swiping back or forward with two fingers still moves the page along with your fingers.
+
 ## Ads
 
 Ads are blocked on every site, with WebKit's own blocker and [EasyList](https://easylist.to), a public list of where ads come from.
