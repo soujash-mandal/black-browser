@@ -96,8 +96,13 @@ final class SettingsView: BarView, OwnView {
     tiles = makeTiles(new)
     tiles.forEach(all.addSubview)
     for (control, next) in zip(controls, controls.dropFirst() + controls.prefix(1)) { control.nextKeyView = next }
-    if let place { window?.makeFirstResponder(controls[min(place, controls.count - 1)]) } // The one that took its place
     needsLayout = true
+    guard let place else { return }
+    layoutSubtreeIfNeeded()
+    let seen = scroll.contentView.bounds.origin
+    window?.makeFirstResponder(controls[min(place, controls.count - 1)]) // The one that took its place
+    scroll.contentView.scroll(to: seen) // It may be far from what the person looks at now
+    scroll.reflectScrolledClipView(scroll.contentView)
   }
 
   /// Away from the screen's thread, as there can be many files.
@@ -446,6 +451,11 @@ private final class AboutRow: BarView, TilePart {
 
 // MARK: Controls
 
+extension NSControl {
+  /// With some space around it. A click leaves the page where it is, as the control is on screen already.
+  func scrollToFocus(_ space: CGFloat) { if NSApp.currentEvent?.type != .leftMouseDown { scrollToVisible(bounds.insetBy(dx: 0, dy: -space)) } }
+}
+
 /// One of a few words or numbers.
 final class ChoiceControl: NSSegmentedControl {
   private let now: () -> Int?, pick: (Int) -> Void
@@ -470,7 +480,7 @@ final class ChoiceControl: NSSegmentedControl {
 
   override var acceptsFirstResponder: Bool { true }
   override var canBecomeKeyView: Bool { true }
-  override func becomeFirstResponder() -> Bool { scrollToVisible(bounds.insetBy(dx: 0, dy: -60)); return super.becomeFirstResponder() }
+  override func becomeFirstResponder() -> Bool { scrollToFocus(60); return super.becomeFirstResponder() }
   override func keyDown(with event: NSEvent) {
     guard event.keyCode == 123 || event.keyCode == 124 else { return super.keyDown(with: event) }
     selectedSegment = min(segmentCount - 1, max(0, selectedSegment + (event.keyCode == 123 ? -1 : 1)))
@@ -515,7 +525,7 @@ class OptionButton: NSButton, Painted {
   override func mouseExited(with event: NSEvent) { hovered = false }
   override var acceptsFirstResponder: Bool { true }
   override var canBecomeKeyView: Bool { true }
-  override func becomeFirstResponder() -> Bool { focused = true; scrollToVisible(bounds.insetBy(dx: 0, dy: -40)); return true }
+  override func becomeFirstResponder() -> Bool { focused = true; scrollToFocus(40); return true }
   override func resignFirstResponder() -> Bool { focused = false; return true }
   override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { super.keyDown(with: event) } }
 }
@@ -580,7 +590,7 @@ final class TextButton: NSButton, Painted {
   override func mouseDown(with event: NSEvent) { pressed = true; super.mouseDown(with: event); pressed = false }
   override var acceptsFirstResponder: Bool { isEnabled }
   override var canBecomeKeyView: Bool { isEnabled }
-  override func becomeFirstResponder() -> Bool { focused = true; scrollToVisible(bounds.insetBy(dx: 0, dy: -40)); return true }
+  override func becomeFirstResponder() -> Bool { focused = true; scrollToFocus(40); return true }
   override func resignFirstResponder() -> Bool { focused = false; return true }
   override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { performClick(nil) } else { super.keyDown(with: event) } }
 }
