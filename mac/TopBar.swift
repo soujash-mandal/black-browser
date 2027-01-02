@@ -352,6 +352,7 @@ final class TabView: BarView {
   let icon = NSImageView()
   let sound = NSImageView() // While the page makes sound
   let line = BarView(Style.border) // Between two tabs that are not selected
+  var address = "" // For the search at a side
   var onSelect: () -> Void = {}
   var onClose: () -> Void = {}
   private var close: CloseButton!
@@ -392,7 +393,7 @@ final class TabView: BarView {
   func show(_ text: String, icon image: NSImage?, selected: Bool, hasSound: Bool) {
     icon.image = image ?? TabView.noIcon
     icon.contentTintColor = Style.dim
-    title.stringValue = text
+    if title.stringValue != text { title.stringValue = text; strip?.needsLayout = true } // It may now be found, or no longer
     self.selected = selected
     if hovered { needsDisplay = true } // The line beside it may come or go
     if sound.isHidden == hasSound { sound.isHidden = !hasSound; needsLayout = true }
@@ -573,7 +574,7 @@ final class WindowContent: BarView {
 
 /// The row of tabs. At the top it fills the title bar, and at a side the tabs are below each other.
 /// With many tabs they shrink to their icons, and the selected one stays wider. Once those don't fit either, the row scrolls.
-final class TabStrip: BarView {
+final class TabStrip: BarView, NSTextFieldDelegate {
   var tabs: [TabView] = [] {
     didSet {
       oldValue.filter { !tabs.contains($0) }.forEach { $0.removeFromSuperview() }
@@ -586,8 +587,7 @@ final class TabStrip: BarView {
   var position = TabPosition.top {
     didSet {
       drop()
-      seen.tab = nil // So the selected one comes into view
-      needsLayout = true
+      clearSearch()
     }
   }
   var start = Style.gap // Of the first tab. At the top, that is past the window buttons
@@ -597,6 +597,11 @@ final class TabStrip: BarView {
   private let fade = CAGradientLayer() // At an end with more tabs
   private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
   let plus: IconButton
+  // At a side, above the tabs
+  let search = NSTextField()
+  private let field = BarView(Style.field), glass = FieldIcon(), none = label("No tabs found", 12, color: Style.dim, wraps: false)
+  private var clear: CloseButton!
+  var onLeave: () -> Void = {} // Escape in an empty search
 
   init(_ browser: Browser) {
     plus = IconButton("plus", "New Tab", browser, #selector(Browser.newTab(_:)))
@@ -604,8 +609,64 @@ final class TabStrip: BarView {
     row.clipsToBounds = true
     addSubview(row)
     addSubview(plus)
+    field.layer?.cornerRadius = Style.radius
+    field.border = Style.border // In dark, its colour is the same as behind the tabs
+    field.layer?.borderWidth = 1
+    glass.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+    glass.contentTintColor = Style.dim
+    glass.setAccessibilityElement(false)
+    glass.target = self
+    glass.action = #selector(focusSearch)
+    search.placeholderAttributedString = NSAttributedString(string: "Search tabs", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Style.dim])
+    search.setAccessibilityLabel("Search tabs")
+    search.font = .systemFont(ofSize: 12)
+    search.textColor = Style.text
+    search.isBordered = false
+    search.drawsBackground = false
+    search.focusRingType = .none
+    search.cell?.isScrollable = true
+    search.delegate = self
+    clear = CloseButton("xmark", "Clear Search", self, #selector(clearSearch), size: 9)
+    clear.contentTintColor = Style.dim
+    [glass, search, clear].forEach(field.addSubview)
+    [field, none].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  // MARK: Search
+
+  private var words: [Substring] { isSide ? search.stringValue.split(separator: " ") : [] }
+  /// The tabs that have every word in their name or address. All of them while nothing is typed.
+  private var listed: [TabView] {
+    let words = words
+    return words.isEmpty ? tabs : tabs.filter { tab in words.allSatisfy { tab.title.stringValue.localizedStandardContains($0) || tab.address.localizedStandardContains($0) } }
+  }
+
+  @objc private func focusSearch() { window?.makeFirstResponder(search) }
+  @objc private func clearSearch() {
+    search.stringValue = ""
+    seen.tab = nil // So the selected one comes into view
+    needsLayout = true
+  }
+
+  func controlTextDidChange(_ notification: Notification) {
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    scroll(to: 0)
+  }
+
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+    switch command {
+    case #selector(NSResponder.insertNewline(_:)):
+      guard !words.isEmpty, let first = listed.first else { return true }
+      clearSearch()
+      first.onSelect()
+    case #selector(NSResponder.cancelOperation(_:)):
+      if search.stringValue.isEmpty { onLeave() } else { clearSearch() }
+    default: return false
+    }
+    return true
+  }
 
   // Lengths and places are along the row, so from the top down when the tabs are at a side.
   private var isSide: Bool { position.isSide }
@@ -621,7 +682,7 @@ final class TabStrip: BarView {
   }
   private static let sideTab: CGFloat = 34
   private func length(of tab: TabView) -> CGFloat { tab.selected ? lengths.selected : lengths.other }
-  private var total: CGFloat { tabs.map(length).reduce(0, +) }
+  private var total: CGFloat { listed.map(length).reduce(0, +) }
 
   func press(_ tab: TabView, _ event: NSEvent) {
     drop() // In case macOS kept the end of the last one to itself
@@ -630,7 +691,7 @@ final class TabStrip: BarView {
 
   /// The tab follows the mouse, and the others make room for it. False while it is still a click.
   func drag(_ event: NSEvent) -> Bool {
-    guard let held, let from = tabs.firstIndex(of: held.tab) else { return false }
+    guard let held, words.isEmpty else { return false } // What is found has no order of its own
     if held.mouse == nil {
       guard abs(along(event.locationInWindow) - along(held.start)) > 4 else { return false }
       layoutSubtreeIfNeeded() // The click may have selected it, which makes it wider
@@ -676,13 +737,15 @@ final class TabStrip: BarView {
   }
 
   private func place(of tab: TabView, at index: Int) -> CGFloat {
-    guard let held, held.tab === tab, let mouse = held.mouse else { return start + tabs[..<index].map(length).reduce(0, +) }
+    guard let held, held.tab === tab, let mouse = held.mouse else { return start + listed[..<index].map(length).reduce(0, +) }
     let size = length(of: tab), first = start + scrolled // Never further than what shows
     return min(max((along(row.convert(mouse, from: nil)) - held.grip * size).rounded(), first), first + min(total, room) - size)
   }
 
   private func arrange(slides: Bool = false) {
-    for (index, tab) in tabs.enumerated() {
+    let listed = listed
+    for tab in tabs { tab.isHidden = !listed.contains(tab) }
+    for (index, tab) in listed.enumerated() {
       let old = along(tab.frame.origin), place = place(of: tab, at: index), length = length(of: tab), top = position == .top ? Style.gap / 2 : 0
       tab.frame = isSide ? NSRect(x: 0, y: place, width: bounds.width, height: length) : NSRect(x: place, y: top, width: length, height: Style.stripHeight - top)
       tab.needsLayout = true
@@ -724,10 +787,24 @@ final class TabStrip: BarView {
 
   override func layout() {
     super.layout()
-    let old = scrolled, shown = min(total, room), selected = tabs.first(where: \.selected)
+    let selected = tabs.first(where: \.selected)
+    if let selected, selected !== seen.tab, tabs.count >= seen.count, !listed.contains(selected) { search.stringValue = "" } // A new tab, or one chosen with the keys
+    let old = scrolled, shown = min(total, room)
+    field.isHidden = !isSide
+    none.isHidden = !listed.isEmpty
+    if isSide {
+      field.frame = NSRect(x: Style.gap, y: Style.gap, width: max(0, bounds.width - 2 * Style.gap), height: Style.control)
+      glass.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16) // In line with the icons of the tabs
+      let reach = CloseButton.side + 2 * CloseButton.around, height = search.intrinsicContentSize.height
+      clear.isHidden = search.stringValue.isEmpty
+      clear.frame = NSRect(x: field.frame.width - 6 - CloseButton.side - CloseButton.around, y: (Style.control - reach) / 2, width: reach, height: reach)
+      let left = glass.frame.maxX + Style.gap - 2 // A text field starts 2 points in
+      search.frame = NSRect(x: left, y: (Style.control - height) / 2, width: max(0, (clear.isHidden ? field.frame.width - Style.gap : clear.frame.minX) - left), height: height)
+      none.frame = NSRect(x: 2 * Style.gap - 2, y: start + 8, width: max(0, bounds.width - 3 * Style.gap), height: 16)
+    }
     let first = start - Style.radius, long = shown + 2 * Style.radius // With room for the curves of the selected tab
     row.frame = isSide ? NSRect(x: 0, y: first, width: bounds.width, height: long) : NSRect(x: first, y: 0, width: long, height: Style.stripHeight)
-    plus.frame.origin = isSide ? NSPoint(x: 10, y: start + shown + Style.tight) : NSPoint(x: start + shown + Style.gap, y: (Style.stripHeight - Style.control) / 2)
+    plus.frame.origin = isSide ? NSPoint(x: 10, y: start + (listed.isEmpty ? TabStrip.sideTab : shown) + Style.tight) : NSPoint(x: start + shown + Style.gap, y: (Style.stripHeight - Style.control) / 2)
     scroll(to: old)
     arrange()
     if let selected, held == nil, seen != (selected, tabs.count, room) { reveal(selected) }

@@ -140,6 +140,7 @@ final class BrowserWindow: NSWindow {
     titleBar = TitleBar(window)
     strip = TabStrip(self)
     strip.onMove = { [weak self] in self?.moveTab($0, to: $1) }
+    strip.onLeave = { [weak self] in if let active = self?.active { self?.window.makeFirstResponder(active.page) } }
     row = AddressRow(self)
     bookmarks.onOpen = { [weak self] in self?.openBookmark($0, $1) }
     bookmarks.onMove = { Bookmarks.shared.move($0, to: $1) }
@@ -222,7 +223,7 @@ final class BrowserWindow: NSWindow {
     picker.hide()
     row.address.abortEditing()
     strip.position = position
-    strip.start = isTop ? titleBar.start : Style.gap
+    strip.start = isTop ? titleBar.start : position.isSide ? 2 * Style.gap + Style.control : Style.gap // At a side, below the search
     row.start = isTop ? Style.gap : titleBar.start
     for (bar, place) in [(strip, isTop ? titleBar : window.contentView), (row, isTop ? rowBar : titleBar)] as [(NSView, NSView?)] {
       guard let place, bar.superview !== place else { continue }
@@ -402,6 +403,7 @@ final class BrowserWindow: NSWindow {
       tab.download.follow(tab)
       fitOwnView(tab)
       let own = tab.ownPage, title = own?.title ?? tab.saved?.title ?? tab.page.title ?? ""
+      tab.view.address = (tab.saved?.address ?? tab.page.url).map { ($0.host ?? "") + $0.path } ?? ""
       tab.view.show(!title.isEmpty ? title : (tab.saved?.address ?? tab.page.url)?.host ?? "New Tab", icon: tab.isEmpty ? Style.logo : own?.icon ?? tab.icon, selected: tab === active, hasSound: tab.hasSound)
       tab.view.line.isHidden = tab === active || index + 1 == tabs.count || tabs[index + 1] === active
       tab.page.isHidden = tab !== active || tab.isEmpty || !tab.error.isEmpty || tab.own != nil
