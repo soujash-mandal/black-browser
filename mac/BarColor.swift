@@ -2,16 +2,18 @@ import WebKit
 
 /// The bars take their colour from the top of the page, as in Apple Music, so they blend into it. The tabs at a side are on glass in the site's main colour.
 enum BarColor {
-  /// The colour itself if the names can be read on it, or else a slightly darker or lighter one. And if the names on it are light or dark. Nothing for the app's own pages, which follow the theme.
-  /// On a dark page it stays dark, or it would glare.
-  static func fit(_ color: NSColor?, onDark: Bool = false) -> (color: NSColor, look: NSAppearance?) {
-    guard let color = color?.usingColorSpace(.sRGB) else { return (Style.ground, nil) }
-    for step in 0...20 {
-      let part = CGFloat(step) / 20
-      if let dark = color.blended(withFraction: part, of: .black), isReadable(0.9, 7.5, on: dark) { return (dark, NSAppearance(named: .darkAqua)) }
-      if !onDark, let light = color.blended(withFraction: part, of: .white), isReadable(0.28, 5.5, on: light) { return (light, NSAppearance(named: .aqua)) }
-    }
-    return (Style.ground, nil)
+  /// The colour itself if the names can be read on it, or else a darker one in the dark theme and a lighter one in the light theme. The theme never changes with the page.
+  /// Nothing for the app's own pages.
+  static func fit(_ color: NSColor?) -> NSColor {
+    guard let color = color?.usingColorSpace(.sRGB) else { return Style.ground }
+    return Style.color(shade(color, to: .black) { isReadable(0.9, 7.5, on: $0) }, shade(color, to: .white) { isReadable(0.28, 5.5, on: $0) })
+  }
+
+  /// Without a colour of its own, such as white in the dark theme, it is the theme's. A grey in between would fit neither.
+  private static func shade(_ color: NSColor, to end: NSColor, until isRight: (NSColor) -> Bool) -> NSColor {
+    if isRight(color) { return color }
+    guard color.saturationComponent > 0.2 else { return Style.ground }
+    return (1...20).lazy.compactMap { color.blended(withFraction: CGFloat($0) / 20, of: end) }.first(where: isRight) ?? Style.ground
   }
 
   /// For names in this grey, as in `Style.onGlass`. Glass takes some of the contrast away, most of all from a dark colour.
@@ -22,12 +24,29 @@ enum BarColor {
     return (max(light, name) + 0.05) / (min(light, name) + 0.05) >= contrast
   }
 
-  /// The colour at the top of the page, and the site's main colour if it has one.
-  @MainActor static func read(_ page: WKWebView, _ answer: @escaping @MainActor (_ top: NSColor, _ main: NSColor?) -> Void) {
+  /// The colour at the top of the page, and the site's main colour if it has one: that of the page, or else of its icon, or else its `theme-color`.
+  @MainActor static func read(_ page: WKWebView, icon: NSImage?, _ answer: @escaping @MainActor (_ top: NSColor, _ main: NSColor?) -> Void) {
     page.evaluateJavaScript(script, in: nil, in: Describer.world) { result in
-      guard let found = (try? result.get()) as? [[Double]], let top = color(found.first) else { return }
-      answer(top, color(found.last))
+      guard let found = (try? result.get()) as? [[Double]], found.count == 3, let top = color(found[0]) else { return }
+      answer(top, color(found[1]) ?? icon.flatMap(main) ?? color(found[2]))
     }
+  }
+  /// The strong colour that most of an icon has.
+  private static func main(of icon: NSImage) -> NSColor? {
+    let side = 16
+    guard let image = icon.cgImage(forProposedRect: nil, context: nil, hints: nil), let space = CGColorSpace(name: CGColorSpace.sRGB),
+      let canvas = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 4 * side, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    canvas.interpolationQuality = .high
+    canvas.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+    guard let data = canvas.data?.bindMemory(to: UInt8.self, capacity: 4 * side * side) else { return nil }
+    let strong = (0..<side * side).compactMap { at -> NSColor? in
+      guard data[4 * at + 3] > 200 else { return nil }
+      let color = NSColor(srgbRed: CGFloat(data[4 * at]) / 255, green: CGFloat(data[4 * at + 1]) / 255, blue: CGFloat(data[4 * at + 2]) / 255, alpha: 1)
+      return color.saturationComponent > 0.45 && color.brightnessComponent > 0.28 ? color : nil
+    }
+    let groups = Dictionary(grouping: strong) { Int($0.hueComponent * 12 + 0.5) % 12 }
+    guard let most = groups.values.max(by: { $0.count < $1.count }), most.count >= side * side / 12 else { return nil }
+    return most.sorted { $0.saturationComponent * $0.brightnessComponent < $1.saturationComponent * $1.brightnessComponent }[most.count / 2] // Not one from an edge, which is mixed with what is beside it
   }
   private static func color(_ parts: [Double]?) -> NSColor? {
     guard let parts, parts.count >= 3 else { return nil }
@@ -35,7 +54,7 @@ enum BarColor {
   }
 
   /// A canvas turns every way to write a colour into numbers.
-  /// The main colour is the strong one that most of the buttons, borders and areas in view have, so not one from a picture. Without any, it is the page's `theme-color`.
+  /// The main colour is the strong one that most of the buttons, borders and areas in view have. Not one from a picture, or from behind one: some sites fill that place with the picture's colour.
   private static let script = """
     (() => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
@@ -67,17 +86,24 @@ enum BarColor {
         return color[3] > 200 && most > 70 && (most - least) / most > 0.45
       }
       const hue = ([r, g, b]) => Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180 / Math.PI
+      const pictures = 'img, video, canvas, iframe, picture, svg image'
+      const holdsPicture = at => {
+        const size = at.getBoundingClientRect()
+        return [...at.querySelectorAll(pictures)].some(picture => { const own = picture.getBoundingClientRect(); return own.width * own.height > size.width * size.height / 2 })
+      }
       const main = () => {
         const seen = new Map(), step = 24
         for (let y = step / 2; y < innerHeight; y += step) for (let x = step / 2; x < innerWidth; x += step) {
-          for (let at = document.elementFromPoint(x, y); at; at = at.parentElement) {
-            if (/^(img|video|canvas|iframe|picture)$/i.test(at.tagName)) break
+          for (const at of document.elementsFromPoint(x, y)) { // From the front to the back
+            if (at.matches(pictures)) break
             let has = seen.get(at)
             if (!has) {
               const style = getComputedStyle(at), back = read(style.backgroundColor)
               const fills = [back, ...(style.backgroundImage.match(/(rgba?|color|oklch|oklab|lab|lch)\\([^()]*\\)/g) || []).map(read)]
               const edge = parseFloat(style.borderTopWidth) >= 1 ? read(style.borderTopColor) : back
-              seen.set(at, has = { hits: 0, colors: new Map([[edge, 0.25], ...fills.map(color => [color, 1])].filter(([color]) => strong(color))), fills: back[3] > 200 || style.backgroundImage !== 'none' })
+              const isSeen = style.opacity > 0.8 && at.checkVisibility?.({ opacityProperty: true }) !== false
+              const colors = isSeen ? [[edge, 0.25], ...fills.map(color => [color, 1])].filter(([color]) => strong(color)) : []
+              seen.set(at, has = { hits: 0, colors: new Map(colors.length && holdsPicture(at) ? [] : colors), fills: isSeen && (back[3] > 200 || style.backgroundImage !== 'none') })
             }
             has.hits++
             if (has.fills) break
@@ -91,12 +117,10 @@ enum BarColor {
           return sum + found.get(color) / 1000
         }
         const best = [...found.keys()].map(color => [near(color), color]).sort((a, b) => b[0] - a[0])[0]
-        if (best && best[0] >= 2) return best[1]
-        const named = document.querySelector('meta[name="theme-color"]')
-        return named && strong(read(named.content)) ? read(named.content) : []
+        return best && best[0] >= 8 ? best[1] : [] // Less is a badge or a small icon
       }
-      const first = top()
-      return first && [first, main()]
+      const first = top(), named = read(document.querySelector('meta[name="theme-color"]')?.content || '#0000')
+      return first && [first, main(), strong(named) ? named : []]
     })()
     """
 }

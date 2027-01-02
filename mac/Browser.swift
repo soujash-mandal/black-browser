@@ -466,18 +466,14 @@ final class BrowserWindow: NSWindow {
     let shown = isHome ? Backdrop.chosen.top : hasPage ? active.color : nil, main = hasPage ? active.mainColor : nil
     if shown != barColor {
       barColor = shown
-      let (color, look) = BarColor.fit(shown)
-      for case let bar as ColorView in [strip, row, bookmarks, window.contentView] { bar.color = color }
-      let buttons = [.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) } + titleBar.fullScreenButtons
-      for bar in [row, bookmarks] + buttons as [NSView] { bar.appearance = look } // Not the window, or the page would change too
-      strip.look = look
+      for case let bar as ColorView in [strip, row, bookmarks, window.contentView] { bar.color = BarColor.fit(shown) }
     }
     if strip.main != main { strip.main = main }
   }
 
   @objc private func readColor() {
     guard let active, !active.page.isHidden else { return }
-    BarColor.read(active.page) { [weak self, weak active] color, main in
+    BarColor.read(active.page, icon: active.icon) { [weak self, weak active] color, main in
       guard let self, let active, active.color != color || active.mainColor != main else { return }
       (active.color, active.mainColor) = (color, main)
       if active === self.active { showColor() }

@@ -783,13 +783,10 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   private let fade = CAGradientLayer() // At an end with more tabs
   private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
   let plus: NewTabButton
-  var look: NSAppearance? { didSet { showMain() } } // For names on the page's colour
   var main: NSColor? { didSet { showMain() } } // Of the site
   private func showMain() {
-    let (color, look) = BarColor.fit(main, onDark: self.look.map(Style.isDark) ?? false), isTinted = isSide && main != nil
-    appearance = isTinted ? look : self.look
-    stain.isHidden = !isTinted
-    stain.color = color
+    stain.isHidden = !isSide || main == nil
+    stain.color = BarColor.fit(main)
   }
   private let island = glassPlate(Style.island, movesWindow: true) // Behind them all at a side
   private let stain = BarView() // Behind that, in the site's colour. A tint of the glass itself turns grey in a window that is not in front
