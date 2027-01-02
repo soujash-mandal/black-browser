@@ -160,7 +160,7 @@ import AppKit
     }
     if !menu.items.isEmpty { menu.addItem(.separator()) }
     menu.addItem(ActionItem("Find Extensions") { [weak browser] in _ = browser?.openTab(Plugins.store, with: nil, inFront: true) })
-    let manage = item("Manage Extensions…", #selector(Browser.openSettings(_:)), "")
+    let manage = item("Manage Extensions", #selector(Browser.openExtensions(_:)), "")
     manage.target = browser
     menu.addItem(manage)
     return menu
@@ -270,6 +270,7 @@ import AppKit
         item("Hide Bookmarks Bar", #selector(Browser.toggleBookmarksBar(_:)), "b", [.command, .shift]),
         item("Block Ads on This Site", #selector(Browser.toggleAds(_:)), ""),
         item("Collections", #selector(Browser.openCollections(_:)), "j"),
+        item("Extensions", #selector(Browser.openExtensions(_:)), ""),
         .separator(),
         item("Actual Size", #selector(Browser.resetZoom(_:)), "0"),
         item("Zoom In", #selector(Browser.zoomIn(_:)), "+"),

@@ -118,7 +118,12 @@ struct PluginFace {
 
   static func faces(for tab: Tab) -> [PluginFace] { if #available(macOS 15.4, *) { PluginHost.shared.faces(for: tab) } else { [] } }
   static func menuItems(for tab: Tab) -> [NSMenuItem] { if #available(macOS 15.4, *) { PluginHost.shared.controller.extensionContexts.flatMap { $0.menuItems(for: tab) } } else { [] } }
-  static func icon(of plugin: Plugin) -> NSImage? { if #available(macOS 15.4, *) { PluginHost.shared.contexts[plugin.id]?.webExtension.icon(for: NSSize(width: 32, height: 32)) } else { nil } }
+  static func icon(of plugin: Plugin) -> NSImage? { if #available(macOS 15.4, *) { PluginHost.shared.read[plugin.id]?.icon(for: NSSize(width: 64, height: 64)) } else { nil } }
+  static func facts(of plugin: Plugin) -> (version: String, summary: String) {
+    guard #available(macOS 15.4, *), let found = PluginHost.shared.read[plugin.id] else { return ("", "") }
+    return (found.displayVersion ?? found.version ?? "", found.displayDescription ?? "")
+  }
+  static func readAll() { if #available(macOS 15.4, *) { PluginHost.shared.readAll() } }
   static func hasOptions(_ plugin: Plugin) -> Bool { if #available(macOS 15.4, *) { PluginHost.shared.contexts[plugin.id]?.optionsPageURL != nil } else { false } }
   static func about(_ plugin: Plugin) -> String { if #available(macOS 15.4, *) { PluginHost.shared.about(plugin) } else { "" } }
 
@@ -146,6 +151,7 @@ struct PluginFace {
   static let shared = PluginHost()
   let controller: WKWebExtensionController
   private(set) var contexts: [String: WKWebExtensionContext] = [:] // Those that are on, by id
+  private(set) var read: [String: WKWebExtension] = [:] // Also those that are off, once the page that shows them was open
   private var failed: Set<String> = []
   private(set) var adding: Set<String> = [] // From the store
   private var stopped: [String: TimeInterval] = [:] // When each was turned off
@@ -187,11 +193,25 @@ struct PluginFace {
       allow(plugin, in: context)
       try controller.load(context)
       contexts[plugin.id] = context
+      read[plugin.id] = found
       failed.remove(plugin.id)
+      NotificationCenter.default.post(name: Plugins.changed, object: nil)
       return true
     } catch {
       failed.insert(plugin.id)
       return false
+    }
+  }
+
+  /// Without starting any.
+  func readAll() {
+    guard let folder else { return }
+    for plugin in Plugins.all where !plugin.isOn && read[plugin.id] == nil {
+      Task {
+        guard let found = try? await WKWebExtension(resourceBaseURL: folder.appendingPathComponent(plugin.file)), read[plugin.id] == nil, Plugins.all.contains(where: { $0.id == plugin.id }) else { return }
+        read[plugin.id] = found
+        NotificationCenter.default.post(name: Plugins.changed, object: nil)
+      }
     }
   }
 
@@ -281,6 +301,7 @@ struct PluginFace {
   private func forget(_ plugin: Plugin) {
     unload(plugin)
     failed.remove(plugin.id)
+    read[plugin.id] = nil
     if let folder { try? FileManager.default.removeItem(at: folder.appendingPathComponent(plugin.file)) }
     Plugins.drop(plugin.id)
   }

@@ -507,6 +507,7 @@ final class BrowserWindow: NSWindow {
 
   @objc func openHistory(_ sender: Any?) { show(.history) }
   @objc func openCollections(_ sender: Any?) { showNew(.collections) } // There can be many, each at its own folder or site
+  @objc func openExtensions(_ sender: Any?) { show(.extensions) }
   @objc func openSettings(_ sender: Any?) { show(.settings) }
 
   /// For what open pages load from now on. What they show already changes with a reload.
@@ -553,6 +554,7 @@ final class BrowserWindow: NSWindow {
     switch page {
     case .home: preconditionFailure("It looks like an empty tab")
     case .collections: return CollectionsView(self)
+    case .extensions: return ExtensionsView(self)
     case .settings: return SettingsView(self)
     case .history:
       let view = HistoryView()

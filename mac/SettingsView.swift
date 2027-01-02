@@ -22,7 +22,7 @@ final class SettingsView: BarView, OwnView {
     var quality: VideoQuality
     var hasBookmarks: Bool
     var pairs: [[String]] // Sites that may open tabs
-    var plugins: [PluginRow.Facts]
+    var plugins: [Bool] // If each is on
     var update: String?
     var hasToWait: Bool
   }
@@ -87,7 +87,7 @@ final class SettingsView: BarView, OwnView {
     let new = State(theme: .chosen, backdrop: .chosen, position: .chosen, engine: .chosen, sites: AdBlocker.sitesWithAds, downloads: downloads, pages: History.shared.count, days: days.map(\.pages), today: days.last?.day ?? Date(),
                     listAge: SettingsView.age(of: AdBlocker.listDate), saved: Collections.shared.items.filter { $0.link != nil }.count, folders: Collections.shared.folders.count,
                     missing: VideoDownload.programs.filter { VideoDownload.find($0) == nil }, size: PageSize.chosen, quality: .chosen, hasBookmarks: !Bookmarks.shared.all.isEmpty, pairs: NewTabs.pairs,
-                    plugins: Plugins.all.map(PluginRow.Facts.init),
+                    plugins: Plugins.all.map(\.isOn),
                     update: Update.waiting?.name, hasToWait: Update.hasToWait)
     guard new != state else { return }
     state = new
@@ -131,8 +131,7 @@ final class SettingsView: BarView, OwnView {
       button.isEnabled = !state.hasToWait
       return button
     }
-    let plugins = state.plugins.compactMap { facts in browser.map { PluginRow(facts, in: $0) } }
-    let add = TextButton("Add From a File…") { [weak self] in if let browser = self?.browser { Plugins.choose(in: browser) } }
+    let extensions = TextButton("Open Extensions") { [weak self] in self?.browser?.openExtensions(nil) }
     let collections = TextButton("Open Collections") { [weak self] in self?.browser?.openCollections(nil) }
     let command = "brew install " + state.missing.joined(separator: " ")
     let copy = state.missing.isEmpty ? nil : TextButton("Copy Command", "Copy \(command)") { [weak self] in
@@ -140,10 +139,8 @@ final class SettingsView: BarView, OwnView {
       self?.browser?.clipboard.setString(command, forType: .string)
       self?.browser?.showNote("Copied. Paste it in Terminal.")
     }
-    let find = TextButton("Find Extensions", "Find Extensions in the Chrome Web Store") { [weak self] in _ = self?.browser?.openTab(Plugins.store, with: nil, inFront: true) }
-    let middle: [NSControl] = plugins.flatMap(\.controls) + (Plugins.isSupported ? [find, add] : [])
     controls = [theme] + accents + engines + positions + blocks + [collections] + [copy].compactMap { $0 }
-    controls += middle + [finder, clearParts, clear] + starts + [sizes, qualities, bar] + stops + backdrops + [update].compactMap { $0 }
+    controls += (Plugins.isSupported ? [extensions] : []) + [finder, clearParts, clear] + starts + [sizes, qualities, bar] + stops + backdrops + [update].compactMap { $0 }
 
     let count = state.sites.count
     let ads = count == 0 ? "Ads are blocked on every site" : "Ads are blocked everywhere except on \(count) site\(count == 1 ? "" : "s")"
@@ -156,6 +153,8 @@ final class SettingsView: BarView, OwnView {
     case .sound: "Saves only the sound, as M4A."
     }
     let saved = "saved page\(state.saved == 1 ? "" : "s")" + (state.folders == 0 ? "" : ", \(state.folders) folder\(state.folders == 1 ? "" : "s")")
+    let off = state.plugins.filter { !$0 }.count
+    let added = "extension\(state.plugins.count == 1 ? "" : "s")" + (off == 0 ? "" : ", \(off) off")
     return [
       SettingsTile("Theme", "circle.lefthalf.filled", 2, [ThemePicture(state.theme)], end: PartRow([theme, AccentRow(accents)])),
       SettingsTile("Search engine", "magnifyingglass", 2, [EngineName(state.engine), label("Words you type in the address bar go here when you press Return.", 12, color: Style.dim)], end: EngineRow(engines)),
@@ -165,8 +164,8 @@ final class SettingsView: BarView, OwnView {
       SettingsTile("Collections", "rectangle.stack", 1, [bigNumber(state.saved.formatted()), label(saved, 12, color: Style.dim)], end: collections),
       SettingsTile("Video tools", "wrench.and.screwdriver", 1, [ToolList(missing: state.missing)] + (copy == nil ? [] : [label(command.replacingOccurrences(of: "-", with: "\u{2011}"), 12, color: Style.dim)]),
                    end: copy ?? label("Downloads of videos use these.", 12, color: Style.dim)),
-      SettingsTile("Extensions", "puzzlepiece.extension", 4, plugins.isEmpty ? [label(Plugins.isSupported ? "Find extensions in the Chrome Web Store, or add one from its folder or ZIP file. Some need things that this browser doesn't have." : "Extensions need macOS 15.4 or newer.", 13)] : plugins,
-                   end: Plugins.isSupported ? PartRow([find, add]) : nil),
+      SettingsTile("Extensions", "puzzlepiece.extension", 4, Plugins.isSupported ? [bigNumber(state.plugins.count.formatted()), label(added, 12, color: Style.dim)] : [label("Extensions need macOS 15.4 or newer.", 13)],
+                   end: Plugins.isSupported ? extensions : nil),
       SettingsTile("Downloads", "arrow.down.circle", 2, [bigNumber(size.first ?? " ", size.dropFirst().joined(separator: " ")), label(files, 12, color: Style.dim), SpaceBar(state.downloads)], end: finder),
       SettingsTile("History", "clock", 2, [HistoryFacts(state.pages, state.days, until: state.today)], end: PartRow([clearParts, clear])),
       SettingsTile("App opens with", "macwindow", 1, [RadioList("App opens with", starts)]),
@@ -274,7 +273,7 @@ private final class SettingsTile: BarView {
   return label
 }
 
-@MainActor private func textHeight(_ text: NSTextField, _ width: CGFloat) -> CGFloat {
+@MainActor func textHeight(_ text: NSTextField, _ width: CGFloat) -> CGFloat {
   ceil(text.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 16)
 }
 
