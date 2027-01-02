@@ -34,13 +34,19 @@ enum Style {
   static let logoTop = color(.white, hex(0x4a4a50))
   static let logoBottom = color(NSColor(srgbRed: 0.886, green: 0.886, blue: 0.906, alpha: 1), hex(0x232326))
   static let blue = NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1) // As in the logo
-  static let accent = NSColor(name: nil) { look in
-    var color = blue
-    look.performAsCurrentDrawingAppearance { color = Accent.chosen.color.usingColorSpace(.sRGB) ?? blue }
-    return color
-  }
+  static let accent = ofAccent { color, _ in color }
+  static let accentText = ofAccent { $0.blended(withFraction: $1 ? 0.4 : 0.3, of: $1 ? .white : .black) ?? $0 }
+  static let accentPlate = ofAccent { $0.withAlphaComponent($1 ? 0.24 : 0.12) } // Behind that text
   static let night = NSAppearance(named: .darkAqua) // For what is dark in both themes, such as the player
 
+  /// Made from the accent colour in use, for dark or light.
+  private static func ofAccent(_ change: @escaping (NSColor, Bool) -> NSColor) -> NSColor {
+    NSColor(name: nil) { look in
+      var color = blue
+      look.performAsCurrentDrawingAppearance { color = Accent.chosen.color.usingColorSpace(.sRGB) ?? blue }
+      return change(color, isDark(look))
+    }
+  }
   static func isDark(_ look: NSAppearance) -> Bool { look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
   static func color(_ dark: NSColor, _ light: NSColor) -> NSColor { NSColor(name: nil) { isDark($0) ? dark : light } }
   private static func tint(_ white: CGFloat, _ black: CGFloat) -> NSColor { color(NSColor(white: 1, alpha: white), NSColor(white: 0, alpha: black)) }
@@ -251,23 +257,22 @@ class OpenerButton: IconButton {
   }
 }
 
-/// For the newer build that is waiting, left of the menu. Hidden when there is none.
+/// For the newer build that is waiting. It shares a plate with the menu's button. Hidden when there is none.
 final class UpdateButton: IconButton {
   init(_ target: AnyObject, _ action: Selector) {
     super.init("arrow.clockwise", "Update", target, action)
     image = nil
     imagePosition = .noImage
-    attributedTitle = NSAttributedString(string: "Update", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
-    frame.size.width = ceil(attributedTitle.size().width) + 24
-    layer?.cornerRadius = Style.control / 2
+    toolTip = nil // Until there is a version to name
     isHidden = true
     repaint()
+    frame.size.width = ceil(attributedTitle.size().width) + 20
   }
   required init?(coder: NSCoder) { fatalError() }
 
   override func paint() {
-    let dark = pressed ? 0.25 : hovered ? 0.12 : 0
-    layer?.backgroundColor = (Style.blue.blended(withFraction: dark, of: .black) ?? Style.blue).cgColor
+    super.paint()
+    attributedTitle = NSAttributedString(string: "Update", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: Style.accentText])
   }
 }
 
@@ -685,6 +690,7 @@ final class AddressRow: BarView {
   let address: NSTextField = AddressField()
   let menuButton: OpenerButton
   let update: UpdateButton
+  private let plate = ColorView(Style.accentPlate) // Behind Update and the menu's button, which are one while there is an update
   let video: OpenerButton, download: DownloadButton, save, collection, star: IconButton
   private var wanted: [IconButton] = [] // Those that the page has a use for
   let field = BarView(Style.field)
@@ -706,7 +712,7 @@ final class AddressRow: BarView {
     collection = IconButton("rectangle.stack", "Go to Collection", browser, #selector(Browser.openSiteCollection(_:)))
     star = IconButton("star", "Bookmark This Page (⇧⌘D)", browser, #selector(Browser.toggleBookmark(_:)))
     super.init(Style.front)
-    field.layer?.cornerRadius = Style.radius
+    for plate in [field, plate] { plate.layer?.cornerRadius = Style.radius }
     showEngine()
     address.setAccessibilityLabel("Search or web address")
     address.font = .systemFont(ofSize: 13)
@@ -725,7 +731,7 @@ final class AddressRow: BarView {
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
     [video, star].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, home, field, video, star, download, save, collection, update, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    [back, forward, reload, home, field, video, star, download, save, collection, plate, update, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -783,8 +789,11 @@ final class AddressRow: BarView {
     let height = address.intrinsicContentSize.height
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
     update.isHidden = update.toolTip == nil || bounds.width < 500
-    update.frame.origin = NSPoint(x: menuButton.frame.minX - Style.gap - update.frame.width, y: Style.gap)
-    collection.frame.origin = NSPoint(x: (update.isHidden ? menuButton.frame.minX : update.frame.minX - Style.gap + Style.tight) - Style.tight - Style.control, y: Style.gap)
+    update.frame.origin = NSPoint(x: menuButton.frame.minX - update.frame.width, y: Style.gap)
+    plate.isHidden = update.isHidden
+    plate.frame = update.frame.union(menuButton.frame)
+    menuButton.contentTintColor = update.isHidden ? Style.text : Style.accentText
+    collection.frame.origin = NSPoint(x: (update.isHidden ? menuButton.frame.minX : plate.frame.minX - Style.gap + Style.tight) - Style.tight - Style.control, y: Style.gap)
     save.frame.origin = NSPoint(x: collection.frame.minX - Style.tight - Style.control, y: Style.gap)
     let left = save.frame.minX - Style.tight - Style.control
     download.isHidden = left - Style.gap - x < 160

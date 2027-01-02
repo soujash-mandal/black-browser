@@ -73,7 +73,7 @@ Sites that have a light and a dark look follow it too. The video player is alway
 
 ## Updates
 
-The menu with three dots shows the app's version at the bottom. When a newer build is there, a blue **Update** button shows at the top right, next to the menu, and **Update to** its version is the first thing in the menu.
+The menu with three dots shows the app's version at the bottom. When a newer build is there, an **Update** button in the accent colour shows at the top right, joined with the three dots, and **Update to** its version is the first thing in the menu.
 It restarts the app and brings back your windows and tabs. Text that you typed on a page may be lost. While something is downloading, it waits until that is done.
 The app looks only at its own place on your Mac, not at GitHub.
 
