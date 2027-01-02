@@ -147,6 +147,25 @@ import AppKit
   }
 
   /// The menu of the button with three dots. Its items go to the window in use, as those of the menu bar do.
+  func makePluginsMenu(for browser: Browser) -> NSMenu {
+    let menu = NSMenu(title: "Extensions")
+    menu.autoenablesItems = false
+    menu.items = (browser.active.map(Plugins.faces) ?? []).map { face in
+      let press = item(face.label, #selector(Browser.pressPlugin(_:)), "")
+      press.representedObject = face.id
+      press.image = face.icon.map { PluginButton.small($0) }
+      press.isEnabled = face.isEnabled
+      press.target = browser
+      return press
+    }
+    if !menu.items.isEmpty { menu.addItem(.separator()) }
+    menu.addItem(ActionItem("Find Extensions") { [weak browser] in _ = browser?.openTab(Plugins.store, with: nil, inFront: true) })
+    let manage = item("Manage Extensions…", #selector(Browser.openSettings(_:)), "")
+    manage.target = browser
+    menu.addItem(manage)
+    return menu
+  }
+
   func makeMoreMenu(for browser: Browser) -> NSMenu {
     let pages = NSMenu(title: "History")
     pages.items = [item("Show All History", #selector(Browser.openHistory(_:)), "y"), .separator()]
@@ -180,19 +199,9 @@ import AppKit
       .separator(),
       version,
     ]
-    let faces = browser.active.map(Plugins.faces) ?? []
-    if !faces.isEmpty { // For those that have no room in the bar
-      let plugins = NSMenu(title: "Plugins"), holder = NSMenuItem(title: "Plugins", action: nil, keyEquivalent: "")
-      plugins.autoenablesItems = false
-      plugins.items = faces.map { face in
-        let press = item(face.label, #selector(Browser.pressPlugin(_:)), "")
-        press.representedObject = face.id
-        press.image = face.icon.map { PluginButton.small($0) }
-        press.isEnabled = face.isEnabled
-        press.target = browser
-        return press
-      }
-      holder.submenu = plugins
+    if Plugins.isSupported {
+      let holder = NSMenuItem(title: "Extensions", action: nil, keyEquivalent: "")
+      holder.submenu = makePluginsMenu(for: browser)
       menu.insertItem(holder, at: menu.indexOfItem(withTarget: nil, andAction: #selector(Browser.openSettings(_:))))
     }
     if let new {

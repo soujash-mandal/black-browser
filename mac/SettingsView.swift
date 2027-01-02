@@ -140,7 +140,7 @@ final class SettingsView: BarView, OwnView {
       self?.browser?.clipboard.setString(command, forType: .string)
       self?.browser?.showNote("Copied. Paste it in Terminal.")
     }
-    let find = TextButton("Find Plugins", "Find Plugins in the Chrome Web Store") { [weak self] in _ = self?.browser?.openTab(Plugins.store, with: nil, inFront: true) }
+    let find = TextButton("Find Extensions", "Find Extensions in the Chrome Web Store") { [weak self] in _ = self?.browser?.openTab(Plugins.store, with: nil, inFront: true) }
     let middle: [NSControl] = plugins.flatMap(\.controls) + (Plugins.isSupported ? [find, add] : [])
     controls = [theme] + accents + engines + positions + blocks + [collections] + [copy].compactMap { $0 }
     controls += middle + [finder, clearParts, clear] + starts + [sizes, qualities, bar] + stops + backdrops + [update].compactMap { $0 }
@@ -165,7 +165,7 @@ final class SettingsView: BarView, OwnView {
       SettingsTile("Collections", "rectangle.stack", 1, [bigNumber(state.saved.formatted()), label(saved, 12, color: Style.dim)], end: collections),
       SettingsTile("Video tools", "wrench.and.screwdriver", 1, [ToolList(missing: state.missing)] + (copy == nil ? [] : [label(command.replacingOccurrences(of: "-", with: "\u{2011}"), 12, color: Style.dim)]),
                    end: copy ?? label("Downloads of videos use these.", 12, color: Style.dim)),
-      SettingsTile("Plugins", "puzzlepiece.extension", 4, plugins.isEmpty ? [label(Plugins.isSupported ? "Find extensions in the Chrome Web Store, or add one from its folder or ZIP file. Some need things that this browser doesn't have." : "Plugins need macOS 15.4 or newer.", 13)] : plugins,
+      SettingsTile("Extensions", "puzzlepiece.extension", 4, plugins.isEmpty ? [label(Plugins.isSupported ? "Find extensions in the Chrome Web Store, or add one from its folder or ZIP file. Some need things that this browser doesn't have." : "Extensions need macOS 15.4 or newer.", 13)] : plugins,
                    end: Plugins.isSupported ? PartRow([find, add]) : nil),
       SettingsTile("Downloads", "arrow.down.circle", 2, [bigNumber(size.first ?? " ", size.dropFirst().joined(separator: " ")), label(files, 12, color: Style.dim), SpaceBar(state.downloads)], end: finder),
       SettingsTile("History", "clock", 2, [HistoryFacts(state.pages, state.days, until: state.today)], end: PartRow([clearParts, clear])),

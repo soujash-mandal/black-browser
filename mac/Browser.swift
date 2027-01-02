@@ -485,6 +485,9 @@ final class BrowserWindow: NSWindow {
     row.showStore(Plugins.storeButton(for: active))
     Plugins.showStoreButton(in: active)
   }
+  @objc func openPlugins(_ sender: Any?) {
+    if let menu = (NSApp.delegate as? AppDelegate)?.makePluginsMenu(for: self) { show(menu, under: row.pluginsButton) }
+  }
   @objc func pressPlugin(_ sender: Any?) {
     suggestions.hide()
     panel.hide()

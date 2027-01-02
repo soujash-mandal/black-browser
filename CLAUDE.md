@@ -35,7 +35,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 - The video player has its own controls. Apple's were tried and rejected.
 - A folder in Collections only sorts pages. The files stay in `~/Movies/Simple Browser/<site>/`.
 - Downloads don't pass the person's cookies to yt-dlp. Ask before changing that.
-- Plugins are Chrome-style extensions, run by WebKit's own `WKWebExtension`. The owner chose that over user scripts and a format of our own. They get only what the person allowed, never files or the app's own pages.
+- Extensions are Chrome-style, and the code calls them plugins, as `extension` is a word of Swift. They are run by WebKit's own `WKWebExtension`. The owner chose that over user scripts and a format of our own. They get only what the person allowed, never files or the app's own pages.
 
 ## Traps
 

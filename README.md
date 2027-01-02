@@ -101,16 +101,16 @@ Windows to sign in or pay with well-known services, such as Google and PayPal, s
 
 If a site doesn't work, turn off **View > Block Ads on This Site**. That is remembered for the site.
 
-## Plugins
+## Extensions
 
-Plugins are extensions made for Chrome or Safari. They need macOS 15.4 or newer. In Settings, click **Find Plugins** in the Plugins tile to open the Chrome Web Store. On an extension's page there, click **Add to Simple Browser**, on the page or beside the address. **Add From a File…** takes an extension's folder, the one with `manifest.json` in it, or its ZIP file. The app first says which sites the plugin can read and change, and what else it can do. Add only plugins that you trust.
+Extensions made for Chrome or Safari work here too. They need macOS 15.4 or newer. Click the puzzle piece in the top bar, then **Find Extensions**, to open the Chrome Web Store. On an extension's page there, click **Add to Simple Browser**, on the page or beside the address. In Settings, **Add From a File…** takes an extension's folder, the one with `manifest.json` in it, or its ZIP file. The app first says which sites the extension can read and change, and what else it can do. Add only extensions that you trust.
 
-- Its button shows beside the address. In a narrow window, those without room are in the menu with three dots, under **Plugins**. What a plugin adds to the right-click menu shows there too.
-- In Settings you can turn a plugin off, open its options, or remove it with all that it saved. Pages that are open change when you reload them. Turning it off also closes its own tabs, and turning it on again can take a few seconds.
-- If a plugin later wants to do more than you allowed, the app asks.
+- Its button shows beside the address. The puzzle piece has a list of all of them, also those without room in a narrow window. The menu with three dots has the same list, under **Extensions**. What an extension adds to the right-click menu shows there too.
+- In Settings you can turn an extension off, open its options, or remove it with all that it saved. Pages that are open change when you reload them. Turning it off also closes its own tabs, and turning it on again can take a few seconds.
+- If an extension later wants to do more than you allowed, the app asks.
 
-WebKit doesn't have everything that Chrome has, so some plugins work only in part or not at all. Keyboard shortcuts of plugins, and plugins that need another app on your Mac, don't work. The app doesn't update plugins: to update one, remove it and add it again.
-The app keeps its own copy of each plugin, in `~/Library/Application Support/Simple Browser/plugins`.
+WebKit doesn't have everything that Chrome has, so some extensions work only in part or not at all. Keyboard shortcuts of extensions, and extensions that need another app on your Mac, don't work. The app doesn't update extensions: to update one, remove it and add it again.
+The app keeps its own copy of each extension, in `~/Library/Application Support/Simple Browser/plugins`.
 
 ## Video tools
 

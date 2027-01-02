@@ -930,7 +930,7 @@ final class AddressRow: BarView {
   let back, forward, home: IconButton
   let reload: ReloadButton
   let address: NSTextField = AddressField()
-  let menuButton: OpenerButton
+  let menuButton, pluginsButton: OpenerButton
   let update: UpdateButton
   private let plate = ColorView(Style.accentPlate) // Behind Update and the menu's button, which are one while there is an update
   let video: OpenerButton, download: DownloadButton, save, collection, star: IconButton
@@ -950,6 +950,7 @@ final class AddressRow: BarView {
     menuButton = OpenerButton("ellipsis", "Menu", browser, #selector(Browser.openMenu(_:)))
     menuButton.image = OpenerButton.dots(3)
     menuButton.setAccessibilityLabel("Menu")
+    pluginsButton = OpenerButton("puzzlepiece.extension", "Extensions", browser, #selector(Browser.openPlugins(_:)))
     update = UpdateButton(browser, #selector(Browser.updateApp(_:)))
     video = OpenerButton("play.rectangle", "Video Tools", browser, #selector(Browser.openVideoPanel(_:)))
     download = DownloadButton(browser, #selector(Browser.openDownload(_:)))
@@ -976,7 +977,7 @@ final class AddressRow: BarView {
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
     [video, star].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, home, field, video, star, download, save, collection, plate, update, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    [back, forward, reload, home, field, video, star, pluginsButton, download, save, collection, plate, update, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -1031,8 +1032,8 @@ final class AddressRow: BarView {
     needsLayout = true
   }
 
-  /// Nothing if it has no room.
-  func pluginButton(_ id: String) -> NSButton? { plugins.first { $0.id == id && !$0.isHidden } }
+  /// Its own, or the one for the menu that has it.
+  func pluginButton(_ id: String) -> NSButton { plugins.first { $0.id == id && !$0.isHidden } ?? (pluginsButton.isHidden ? menuButton : pluginsButton) }
 
   /// Cmd+Return opens what is typed in a new tab.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -1067,6 +1068,11 @@ final class AddressRow: BarView {
     download.isHidden = left - Style.gap - x < 160
     download.frame.origin = NSPoint(x: download.isHidden ? save.frame.minX : left, y: top)
     var next = download.frame.minX
+    pluginsButton.isHidden = !Plugins.isSupported || next - Style.tight - Style.control - Style.gap - x < 160
+    if !pluginsButton.isHidden {
+      next -= Style.tight + Style.control
+      pluginsButton.frame.origin = NSPoint(x: next, y: top)
+    }
     if let store {
       let wide = store.fittingSize.width
       store.isHidden = next - wide - 2 * Style.gap - x < 160

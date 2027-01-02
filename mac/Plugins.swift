@@ -240,7 +240,7 @@ struct PluginFace {
   }
 
   func add(_ source: URL, from store: String? = nil, in browser: Browser) async {
-    guard let folder else { return browser.showNote("Couldn't add the plugin") }
+    guard let folder else { return browser.showNote("Couldn't add the extension") }
     let id = UUID().uuidString.lowercased()
     let file = source.pathExtension.lowercased() == "zip" ? id + ".zip" : id, copy = folder.appendingPathComponent(file)
     let isCopied = await Task.detached {
@@ -249,7 +249,7 @@ struct PluginFace {
     }.value
     guard isCopied else {
       try? FileManager.default.removeItem(at: copy)
-      return browser.showNote("Couldn't copy the plugin")
+      return browser.showNote("Couldn't copy the extension")
     }
     guard let found = try? await WKWebExtension(resourceBaseURL: copy) else {
       try? FileManager.default.removeItem(at: copy)
@@ -346,7 +346,7 @@ struct PluginFace {
     if !more.isEmpty { lines.append("It can also \(more.formatted(.list(type: .and))).") }
     let wanted = (found.manifest["permissions"] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.contains(":") && $0 != "<all_urls>" }
     if !Set(wanted).subtracting(plugin.permissions).isEmpty { lines.append("It asks for something that this browser doesn't have, so a part of it may not work.") }
-    return (lines + ["Add only plugins that you trust."]).joined(separator: "\n\n")
+    return (lines + ["Add only extensions that you trust."]).joined(separator: "\n\n")
   }
 
   private static let meanings = [("tabs", "see the address and title of every tab"), ("cookies", "use your sign-ins on those sites"), ("webNavigation", "see which pages you open there"),
@@ -389,7 +389,7 @@ struct PluginFace {
 
   func webExtensionController(_ controller: WKWebExtensionController, presentActionPopup action: WKWebExtension.Action, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
     guard let popover = action.popupPopover, let browser = (action.associatedTab as? Tab)?.browser ?? focused else { return completionHandler(CocoaError(.featureUnsupported)) }
-    let button = browser.row.pluginButton(context.uniqueIdentifier) ?? browser.row.menuButton
+    let button = browser.row.pluginButton(context.uniqueIdentifier)
     popover.behavior = .transient
     popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
     completionHandler(nil)
