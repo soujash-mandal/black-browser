@@ -62,6 +62,7 @@ class TileBoard: BarView {
     drop() // In case macOS kept the end of the last one to itself
     let at = convert(event.locationInWindow, from: nil)
     held = (tile, NSPoint(x: at.x - tile.frame.minX, y: at.y - tile.frame.minY), at, false)
+    tile.isPressed = true
   }
 
   /// It follows the mouse, and the others make room for it.
@@ -71,6 +72,7 @@ class TileBoard: BarView {
     if !held.isMoving {
       guard hypot(at.x - held.start.x, at.y - held.start.y) > 4 else { return }
       self.held?.isMoving = true
+      held.tile.isPressed = false
       addSubview(held.tile) // Above the others
     }
     held.tile.setFrameOrigin(NSPoint(x: at.x - held.grip.x, y: at.y - held.grip.y))
@@ -91,6 +93,7 @@ class TileBoard: BarView {
     let target = target
     self.target = nil
     self.held = nil
+    held.tile.isPressed = false
     guard held.isMoving else { return false }
     (tiles + [plus]).forEach { addSubview($0) }
     needsLayout = true
@@ -127,7 +130,8 @@ final class HomeView: TileBoard {
       popup.autoresizingMask = [.width, .height]
       addSubview(popup)
       popup.show()
-      popup.fadeIn()
+      (tiles + [plus]).forEach { $0.glow(false) }
+      popup.grow(from: tiles.first { $0.bookmark?.id == open }?.frame)
       window?.makeFirstResponder(popup) // For Escape
     }
   }
@@ -204,6 +208,7 @@ final class FolderView: TileBoard {
     self.id = id
     super.init()
     title.alignment = .center
+    [plate, title].forEach { $0.wantsLayer = true } // Now, so they can grow with the rest
     [shade, plate, title, plus].forEach { addSubview($0) }
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
@@ -216,10 +221,21 @@ final class FolderView: TileBoard {
     super.show()
   }
 
-  func fadeIn() {
-    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+  /// Out of the tile that was clicked.
+  func grow(from tile: NSRect?) {
+    guard !ReloadButton.reduceMotion else { return }
     alphaValue = 0
     NSAnimationContext.runAnimationGroup { $0.duration = 0.16; animator().alphaValue = 1 }
+    guard let tile else { return }
+    layoutSubtreeIfNeeded()
+    for layer in subviews.filter({ $0 !== shade }).compactMap(\.layer) {
+      let x = tile.midX - layer.position.x, y = tile.midY - layer.position.y
+      let spring = CASpringAnimation(keyPath: "transform")
+      spring.fromValue = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(x, y, 0), 0.5, 0.5, 1), -x, -y, 0)
+      (spring.stiffness, spring.damping) = (420, 32)
+      spring.duration = spring.settlingDuration
+      layer.add(spring, forKey: "grow")
+    }
   }
 
   override func layout() {
@@ -255,6 +271,11 @@ final class SiteTile: BarView {
   let name = NSTextField(labelWithString: "")
   private let plate = ColorView(Style.raised), light = ColorView()
   private lazy var pane = glass(around: NSView(), radius: 30) // Of a large folder
+  /// Under the mouse: the tile, and maybe one of its large icons. They grow a little, and shrink while they are pressed.
+  private var isHovered = false, spot: Int?
+  fileprivate var isPressed = false { didSet { if isPressed != oldValue { react() } } }
+  private var isMarked = false
+  private let ground = NSView() // Finds the mouse
   private let small = (0..<9).map { _ in NSImageView() } // In a folder
   private static let folder = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
   private(set) var dots: OpenerButton!
@@ -273,11 +294,11 @@ final class SiteTile: BarView {
     dots = OpenerButton("ellipsis", bookmark?.isFolder == true ? "Edit Folder" : "Edit Shortcut", self, #selector(openMenu), size: 11)
     dots.contentTintColor = Style.dim
     dots.isHidden = true
-    ([plate] + (bookmark?.isFolder == true ? [pane] : []) + [light, icon] + small + [name, dots]).forEach(addSubview)
+    ground.clipsToBounds = true // Or the mouse is over it anywhere in the window
+    ground.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+    ([ground, plate] + (bookmark?.isFolder == true ? [pane] : []) + [icon] + small + [light, name, dots]).forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
-    clipsToBounds = true // Or the mouse is over it anywhere in the window
-    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     showName()
     glow(false)
   }
@@ -306,44 +327,69 @@ final class SiteTile: BarView {
   }
   private func show(_ image: NSImage?, in view: NSImageView) { if view.image !== image { view.image = image } }
 
-  /// The site whose large icon is there.
-  private func site(at event: NSEvent?) -> Bookmark? {
-    guard let event else { return nil }
+  /// The large icon that is there, where it is at rest.
+  private func spot(at event: NSEvent) -> Int? {
     let point = convert(event.locationInWindow, from: nil)
-    return small.prefix(direct).firstIndex { $0.frame.contains(point) }.map { sites[$0] }
+    return (0..<direct).first { slot($0).contains(point) }
+  }
+  private func site(at event: NSEvent?) -> Bookmark? { event.flatMap(spot(at:)).map { sites[$0] } }
+
+  /// The place of an icon in a folder.
+  private func slot(_ index: Int) -> NSRect {
+    if !isLarge { return NSRect(x: square.minX + 7 + CGFloat(index % 3) * 15, y: 7 + CGFloat(index / 3) * 15, width: 12, height: 12) }
+    let isDirect = index < 3 || sites.count <= 4, place = isDirect ? index : 3
+    let frame = NSRect(x: square.minX + 12 + CGFloat(place % 2) * 58, y: 12 + CGFloat(place / 2) * 58, width: 50, height: 50)
+    return isDirect ? frame : NSRect(x: frame.minX + 1 + CGFloat((index - 3) % 2) * 26, y: frame.minY + 1 + CGFloat((index - 3) / 2) * 26, width: 22, height: 22)
   }
 
   /// While something held over this folder would go in.
   fileprivate func mark(_ on: Bool) {
-    clipsToBounds = !on
+    isMarked = on
     light.border = on ? Style.accent : nil
     light.layer?.borderWidth = on ? 2 : 0
-    light.frame = square.insetBy(dx: on ? -4 : 0, dy: on ? -4 : 0) // So it shows around the held one
+    needsLayout = true
   }
 
   override func layout() {
     super.layout()
-    for view in [plate, light] { view.frame = square; view.layer?.cornerRadius = isLarge ? 30 : 14 }
+    ground.frame = bounds
+    let isStill = ReloadButton.reduceMotion, grown: CGFloat = isLarge ? 1.03 : 1.08
+    let zoom = isStill || !isHovered && !isPressed ? 1 : isPressed && spot == nil ? 2 - grown : grown
+    func zoomed(_ rect: NSRect) -> NSRect { NSRect(x: square.midX + (rect.minX - square.midX) * zoom, y: square.midY + (rect.minY - square.midY) * zoom, width: rect.width * zoom, height: rect.height * zoom) }
+    for view in [plate, light] { view.frame = zoomed(square); view.layer?.cornerRadius = isLarge ? 30 : 14 }
+    if isMarked { light.frame = square.insetBy(dx: -4, dy: -4) } // So it shows around the held one
     plate.isHidden = isLarge || bookmark?.isFolder == false
-    if bookmark?.isFolder == true { pane.frame = square; pane.isHidden = !isLarge }
+    if bookmark?.isFolder == true { pane.frame = zoomed(square); pane.isHidden = !isLarge }
     let inside: CGFloat = bookmark?.isFolder == false ? 0 : isLarge ? 46 : bookmark == nil ? 20 : 15
-    icon.frame = square.insetBy(dx: inside, dy: inside)
+    icon.frame = zoomed(square.insetBy(dx: inside, dy: inside))
     for (index, icon) in small.enumerated() {
-      if !isLarge { icon.frame = NSRect(x: square.minX + 7 + CGFloat(index % 3) * 15, y: 7 + CGFloat(index / 3) * 15, width: 12, height: 12); continue }
-      let isDirect = index < 3 || sites.count <= 4, place = isDirect ? index : 3
-      var frame = NSRect(x: square.minX + 12 + CGFloat(place % 2) * 58, y: 12 + CGFloat(place / 2) * 58, width: 50, height: 50)
-      if !isDirect { frame = NSRect(x: frame.minX + 1 + CGFloat((index - 3) % 2) * 26, y: frame.minY + 1 + CGFloat((index - 3) / 2) * 26, width: 22, height: 22) }
-      icon.frame = frame
+      let more: CGFloat = isStill || index != spot ? 0 : isPressed ? -4 : 3
+      icon.frame = zoomed(slot(index)).insetBy(dx: -more, dy: -more)
     }
     dots.frame = NSRect(x: bounds.width - 24, y: isLarge ? bounds.height - 22 : 0, width: 24, height: 24)
     let height = name.intrinsicContentSize.height, room: CGFloat = isLarge ? 22 : 0 // For the dots
     name.frame = NSRect(x: room, y: bounds.height - height - (isLarge ? 2 : 0), width: bounds.width - 2 * room, height: height)
   }
 
-  fileprivate func glow(_ on: Bool) {
-    light.color = on && !isLarge ? Style.buttonHover : on ? Style.hover : nil
-    name.textColor = on || Backdrop.chosen != .plain ? Style.text : board is FolderView ? Style.onGlass : Style.dim // On a colour, it has to stand out more
-    dots.isHidden = !on || bookmark == nil
+  fileprivate func glow(_ on: Bool, at spot: Int? = nil) {
+    guard on != isHovered || spot != self.spot else { return paintName() }
+    (isHovered, self.spot) = (on, spot)
+    react()
+  }
+  private func paintName() {
+    name.textColor = isHovered || Backdrop.chosen != .plain ? Style.text : board is FolderView ? Style.onGlass : Style.dim // On a colour, it has to stand out more
+    dots.isHidden = !isHovered || bookmark == nil
+  }
+  private func react() {
+    paintName()
+    NSAnimationContext.runAnimationGroup {
+      $0.duration = isPressed ? 0.08 : 0.16
+      $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      $0.allowsImplicitAnimation = true
+      light.color = isPressed && spot == nil ? Style.buttonPressed : isHovered ? Style.hover : nil
+      needsLayout = true
+      layoutSubtreeIfNeeded()
+    }
   }
 
   private var board: TileBoard? { superview as? TileBoard }
@@ -362,7 +408,8 @@ final class SiteTile: BarView {
 
   override var mouseDownCanMoveWindow: Bool { false }
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : dots.hitTest(convert(point, from: superview)) ?? self }
-  override func mouseEntered(with event: NSEvent) { if board === home?.popup ?? home { glow(true) } } // Not through an open folder
+  override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+  override func mouseMoved(with event: NSEvent) { if board === home?.popup ?? home { glow(true, at: spot(at: event)) } } // Not through an open folder
   override func mouseExited(with event: NSEvent) { glow(false) }
   override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); glow(false) } // In a folder, its name has another colour
   override func viewDidHide() { super.viewDidHide(); glow(false) } // The mouse may be elsewhere when it is back
