@@ -431,7 +431,7 @@ final class BrowserWindow: NSWindow {
     switch page {
     case .home: preconditionFailure("It looks like an empty tab")
     case .collections: return CollectionsView(self)
-    case .settings: return SettingsView()
+    case .settings: return SettingsView(self)
     case .history:
       let view = HistoryView()
       view.onOpen = { [weak self] url, newTab in

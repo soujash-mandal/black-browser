@@ -20,8 +20,9 @@ import WebKit
     case failed(String, needsInstall: Bool)
   }
 
-  static let command = "brew install yt-dlp ffmpeg"
-  private static let places = ["/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"]
+  static let programs = ["yt-dlp", "ffmpeg"]
+  static let command = "brew install " + programs.joined(separator: " ")
+  static var places = ["/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"]
   private static let staysValid: TimeInterval = 600 // After some time, sites no longer accept the addresses that they gave
 
   private(set) var state = State.idle {
@@ -73,7 +74,7 @@ import WebKit
     guard !isRunning, let page = saved ?? tab?.page.url else { return }
     stopJob()
     let turn = turn
-    guard VideoDownload.find("yt-dlp") != nil, VideoDownload.find("ffmpeg") != nil else {
+    guard VideoDownload.programs.allSatisfy({ VideoDownload.find($0) != nil }) else {
       return state = .failed("Saving videos needs two free programs, yt-dlp and ffmpeg. Run the command in Terminal, then try again.", needsInstall: true)
     }
     let frame = tab?.video.flatMap { $0.frame.isMainFrame ? nil : $0.frame.request.url }

@@ -83,6 +83,9 @@ import WebKit
 
   // MARK: The lists
 
+  /// When the ad list in use was downloaded.
+  static var listDate: Date? { settings.object(forKey: "adListDate") as? Date }
+
   /// Gets what was stored earlier, then a new copy of each list when the last one is over three days old.
   static func update() async {
     if updating { return }

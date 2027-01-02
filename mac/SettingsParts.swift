@@ -1,0 +1,160 @@
+import AppKit
+
+/// What the tiles of the Settings page are made of, besides text and buttons.
+
+func fileSize(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
+
+/// One bar for everything that was downloaded, split by site, with the names and sizes below it.
+final class SpaceBar: BarView, TilePart {
+  private static let high: CGFloat = 12, line: CGFloat = 18, colors = [Style.blue, Style.second, Style.third]
+  private let parts: [(name: String, bytes: Int)], names: [NSTextField]
+
+  init(_ space: VideoLibrary.Space?) { // None while it is measured
+    parts = space?.parts ?? []
+    names = parts.map { part in
+      let name = label("\(part.name) \(fileSize(part.bytes))", 12, color: Style.dim, wraps: false)
+      name.lineBreakMode = .byTruncatingMiddle
+      name.toolTip = name.stringValue
+      return name
+    }
+    super.init()
+    names.forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  /// Beside each other as long as there is room.
+  private func places(_ width: CGFloat) -> [NSRect] {
+    var x: CGFloat = 0, y = SpaceBar.high + Style.gap
+    return names.map { name in
+      let wide = min(width, 12 + ceil(name.intrinsicContentSize.width) + 4)
+      if x > 0, x + wide > width { x = 0; y += SpaceBar.line }
+      defer { x += wide + 12 }
+      return NSRect(x: x, y: y, width: wide, height: SpaceBar.line)
+    }
+  }
+  func height(_ width: CGFloat) -> CGFloat { places(width).last?.maxY ?? SpaceBar.high }
+
+  override func layout() {
+    super.layout()
+    for (name, place) in zip(names, places(bounds.width)) { name.frame = NSRect(x: place.minX + 10, y: place.minY + 1, width: place.width - 10, height: 16) }
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let bar = NSRect(x: 0, y: 0, width: bounds.width, height: SpaceBar.high), space = Style.tight
+    for (color, place) in zip(SpaceBar.colors, places(bounds.width)) {
+      color.setFill()
+      NSBezierPath(roundedRect: NSRect(x: place.minX, y: place.midY - 4, width: 8, height: 8), xRadius: 2, yRadius: 2).fill()
+    }
+    NSBezierPath(roundedRect: bar, xRadius: 6, yRadius: 6).addClip()
+    if parts.isEmpty { Style.track.setFill(); return bar.fill() }
+    let least: CGFloat = 4, room = bar.width - space * CGFloat(parts.count - 1) - least * CGFloat(parts.count) // Also the smallest can be seen
+    let all = CGFloat(parts.map(\.bytes).reduce(0, +))
+    var x: CGFloat = 0
+    for (color, part) in zip(SpaceBar.colors, parts) {
+      let wide = least + room * CGFloat(part.bytes) / all
+      color.setFill()
+      NSRect(x: x, y: 0, width: wide, height: bar.height).fill(using: .sourceOver)
+      x += wide + space
+    }
+  }
+}
+
+/// How many pages the history has, and beside that a bar for each of the last days.
+final class HistoryFacts: BarView, TilePart {
+  private let number: NSTextField, text: NSTextField, days: DayBars
+
+  init(_ pages: Int, _ days: [Int], until today: Date) {
+    number = bigNumber(pages.formatted())
+    text = label(pages == 1 ? "page on this Mac" : "pages on this Mac", 12, color: Style.dim, wraps: false)
+    self.days = DayBars(days, until: today)
+    super.init()
+    [number, text, self.days].forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+  func height(_ width: CGFloat) -> CGFloat { 76 }
+
+  override func layout() {
+    super.layout()
+    let left = ceil(max(number.intrinsicContentSize.width, text.intrinsicContentSize.width)) + 4, high = number.intrinsicContentSize.height
+    number.frame = NSRect(x: -2, y: 0, width: left, height: high)
+    text.frame = NSRect(x: -2, y: high + 8, width: left, height: 16)
+    let wide = min(250, bounds.width - left - 2 * Style.gap)
+    days.frame = NSRect(x: bounds.width - wide, y: 0, width: wide, height: bounds.height)
+  }
+}
+
+/// Today is at the end, in blue.
+private final class DayBars: BarView {
+  private static let text: CGFloat = 18
+  private let pages: [Int], days: [Date]
+  private var tips: [NSString] = [] // macOS doesn't hold on to them
+
+  init(_ pages: [Int], until today: Date) {
+    self.pages = pages
+    days = pages.indices.map { Calendar.current.date(byAdding: .day, value: $0 - pages.count + 1, to: today) ?? today }
+    super.init()
+    setAccessibilityElement(true)
+    setAccessibilityRole(.image)
+    setAccessibilityLabel("Pages by the day you last visited them. " + pages.indices.map { "\(name($0)): \(pages[$0])" }.joined(separator: ", "))
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  private func name(_ index: Int) -> String { index == pages.count - 1 ? "Today" : days[index].formatted(.dateTime.weekday(.wide)) }
+  private var column: CGFloat { bounds.width / CGFloat(pages.count) }
+
+  override func layout() {
+    super.layout()
+    removeAllToolTips()
+    tips = pages.indices.map { "\(name($0)): \(pages[$0].formatted()) page\(pages[$0] == 1 ? "" : "s") last visited that day" as NSString }
+    for (index, tip) in tips.enumerated() { addToolTip(NSRect(x: CGFloat(index) * column, y: 0, width: column, height: bounds.height), owner: tip, userData: nil) }
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let most = max(1, pages.max() ?? 1), high = bounds.height - DayBars.text
+    for (index, count) in pages.enumerated() {
+      let isToday = index == pages.count - 1, tall = count == 0 ? 2 : max(4, high * CGFloat(count) / CGFloat(most))
+      let place = NSRect(x: CGFloat(index) * column + 3, y: high - tall, width: column - 6, height: tall)
+      (isToday ? Style.blue : Style.third).setFill()
+      NSBezierPath(roundedRect: place, xRadius: min(3, tall / 2), yRadius: min(3, tall / 2)).fill()
+      let day = days[index].formatted(.dateTime.weekday(column < 30 ? .narrow : .abbreviated)) as NSString
+      let look: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: isToday ? .semibold : .regular), .foregroundColor: isToday ? Style.text : Style.dim]
+      day.draw(at: NSPoint(x: place.midX - day.size(withAttributes: look).width / 2, y: high + 3), withAttributes: look)
+    }
+  }
+}
+
+/// The programs that downloads need, and if they are there.
+final class ToolList: BarView, TilePart {
+  private static let row: CGFloat = 24
+  private let rows: [(name: NSTextField, icon: NSImageView, state: NSTextField)]
+
+  init(missing: [String]) {
+    rows = VideoDownload.programs.map { program in
+      let isThere = !missing.contains(program), icon = NSImageView()
+      icon.image = NSImage(systemSymbolName: isThere ? "checkmark.circle.fill" : "exclamationmark.triangle.fill", accessibilityDescription: nil)
+      icon.contentTintColor = isThere ? .systemGreen : .systemOrange
+      icon.setAccessibilityElement(false)
+      return (label(program, 13, wraps: false), icon, label(isThere ? "Ready" : "Missing", 13, wraps: false))
+    }
+    super.init()
+    for row in rows { [row.name, row.icon, row.state].forEach(addSubview) }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+  func height(_ width: CGFloat) -> CGFloat { CGFloat(rows.count) * ToolList.row }
+
+  override func layout() {
+    super.layout()
+    for (index, row) in rows.enumerated() {
+      let y = CGFloat(index) * ToolList.row + 4, wide = ceil(row.state.intrinsicContentSize.width) + 4
+      row.state.frame = NSRect(x: bounds.width - wide + 2, y: y, width: wide, height: 16)
+      row.icon.frame = NSRect(x: row.state.frame.minX - 17, y: y, width: 16, height: 16)
+      row.name.frame = NSRect(x: -2, y: y, width: max(0, row.icon.frame.minX), height: 16)
+    }
+  }
+}

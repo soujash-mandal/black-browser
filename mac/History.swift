@@ -156,6 +156,17 @@ enum PrivateFile {
   /// How many pages there are.
   var count: Int { visits.count }
 
+  /// How many pages were last visited on each of the latest days, today at the end. Earlier visits to them are not kept.
+  func lastVisits(days: Int, until now: Date = Date()) -> [(day: Date, pages: Int)] {
+    let calendar = Calendar.current, today = calendar.startOfDay(for: now)
+    var all = (0..<days).reversed().map { (day: calendar.date(byAdding: .day, value: -$0, to: today) ?? today, pages: 0) }
+    for visit in recent() {
+      guard let index = all.lastIndex(where: { $0.day <= visit.last }) else { break }
+      all[index].pages += 1
+    }
+    return all
+  }
+
   /// The latest first.
   func recent() -> [Visit] {
     if let sorted { return sorted }

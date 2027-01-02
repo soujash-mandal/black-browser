@@ -10,10 +10,17 @@ final class SettingsView: BarView, OwnView {
     var sites: [String] // Where ads are not blocked
     var downloads: VideoLibrary.Space?
     var pages: Int
+    var days: [Int] // Pages by the day they were last visited, today at the end
+    var today: Date
+    var listAge: String
+    var saved: Int // In the collections
+    var folders: Int
+    var missing: [String] // Programs that downloads need
     var update: String?
     var hasToWait: Bool
   }
 
+  private weak var browser: Browser?
   private let scroll = NSScrollView()
   private let all = BarView()
   private var tiles: [SettingsTile] = []
@@ -25,7 +32,8 @@ final class SettingsView: BarView, OwnView {
   private var isMeasuring = false
   private var clock: Timer?
 
-  init() {
+  init(_ browser: Browser) {
+    self.browser = browser
     super.init(Style.page)
     scroll.documentView = all
     scroll.drawsBackground = false
@@ -34,7 +42,7 @@ final class SettingsView: BarView, OwnView {
     scroll.automaticallyAdjustsContentInsets = false
     addSubview(scroll)
     let center = NotificationCenter.default
-    for name in [Theme.changed, SearchEngine.changed, AdBlocker.changed, History.changed, VideoLibrary.changed, NSApplication.didBecomeActiveNotification] {
+    for name in [Theme.changed, SearchEngine.changed, AdBlocker.changed, History.changed, VideoLibrary.changed, Collections.changed, NSApplication.didBecomeActiveNotification] {
       center.addObserver(self, selector: #selector(refresh), name: name, object: nil)
     }
     refresh()
@@ -59,7 +67,10 @@ final class SettingsView: BarView, OwnView {
     measure()
     theme.show()
     engines.forEach { $0.show() }
-    let new = State(theme: .chosen, engine: .chosen, sites: AdBlocker.sitesWithAds, downloads: downloads, pages: History.shared.count, update: Update.waiting?.name, hasToWait: Update.hasToWait)
+    let days = History.shared.lastVisits(days: 7)
+    let new = State(theme: .chosen, engine: .chosen, sites: AdBlocker.sitesWithAds, downloads: downloads, pages: History.shared.count, days: days.map(\.pages), today: days.last?.day ?? Date(),
+                    listAge: SettingsView.age(of: AdBlocker.listDate), saved: Collections.shared.items.filter { $0.link != nil }.count, folders: Collections.shared.folders.count,
+                    missing: VideoDownload.programs.filter { VideoDownload.find($0) == nil }, update: Update.waiting?.name, hasToWait: Update.hasToWait)
     guard new != state else { return }
     state = new
     let place = controls.firstIndex { $0 === window?.firstResponder }
@@ -84,6 +95,13 @@ final class SettingsView: BarView, OwnView {
     }
   }
 
+  static func age(of list: Date?, now: Date = Date()) -> String {
+    guard let list else { return "The ad list has not been downloaded yet, so most ads still show." }
+    let calendar = Calendar.current
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: list), to: calendar.startOfDay(for: now)).day ?? 0
+    return "Ad list from \(days < 1 ? "today" : days == 1 ? "yesterday" : "\(days) days ago"), renewed every 3 days."
+  }
+
   private func makeTiles(_ state: State) -> [SettingsTile] {
     let blocks = state.sites.map { site in TextButton("Block Ads", "Block ads on \(site)") { AdBlocker.block(site) } }
     let finder = TextButton("Show in Finder", "Show downloads in Finder") { VideoLibrary.open() }
@@ -94,19 +112,30 @@ final class SettingsView: BarView, OwnView {
       button.isEnabled = !state.hasToWait
       return button
     }
-    controls = [theme] + engines + blocks + [finder, clear] + [update].compactMap { $0 }
+    let collections = TextButton("Open Collections") { [weak self] in self?.browser?.openCollections(nil) }
+    let command = "brew install " + state.missing.joined(separator: " ")
+    let copy = state.missing.isEmpty ? nil : TextButton("Copy Command", "Copy \(command)") { [weak self] in
+      self?.browser?.clipboard.clearContents()
+      self?.browser?.clipboard.setString(command, forType: .string)
+      self?.browser?.showNote("Copied. Paste it in Terminal.")
+    }
+    controls = [theme] + engines + blocks + [collections] + [copy].compactMap { $0 } + [finder, clear] + [update].compactMap { $0 }
 
     let count = state.sites.count
     let ads = count == 0 ? "Ads are blocked on every site" : "Ads are blocked everywhere except on \(count) site\(count == 1 ? "" : "s")"
-    let size = (state.downloads?.bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) ?? " ").split(whereSeparator: \.isWhitespace).map(String.init)
+    let size = (state.downloads.map { fileSize($0.bytes) } ?? " ").split(whereSeparator: \.isWhitespace).map(String.init)
     let files = state.downloads.map { "\($0.files.formatted()) file\($0.files == 1 ? "" : "s") in Movies" } ?? " "
+    let saved = "saved page\(state.saved == 1 ? "" : "s")" + (state.folders == 0 ? "" : ", \(state.folders) folder\(state.folders == 1 ? "" : "s")")
     return [
       SettingsTile("Theme", "circle.lefthalf.filled", 2, [ThemePicture(state.theme)], end: theme),
       SettingsTile("Search engine", "magnifyingglass", 2, [EngineName(state.engine), label("Words you type in the address bar go here when you press Return.", 12, color: Style.dim)], end: EngineRow(engines)),
-      SettingsTile("Ads", "checkmark.shield", 2, [label(ads, 17, .semibold)] + (count == 0 ? [] : [SiteList(Array(zip(state.sites, blocks)))]),
+      SettingsTile("Ads", "checkmark.shield", 2, [label(ads, 17, .semibold)] + (count == 0 ? [] : [SiteList(Array(zip(state.sites, blocks)))]) + [label(state.listAge, 12, color: Style.dim)],
                    end: label("To show ads on a site, open it and turn off Block Ads on This Site in the menu." + (count == 0 ? "" : " Pages that are open change when you reload them."), 12, color: Style.dim)),
-      SettingsTile("Downloads", "arrow.down.circle", 1, [bigNumber(size.first ?? " ", size.dropFirst().joined(separator: " ")), label(files, 12, color: Style.dim)], end: finder),
-      SettingsTile("History", "clock", 1, [bigNumber(state.pages.formatted()), label(state.pages == 1 ? "page on this Mac" : "pages on this Mac", 12, color: Style.dim)], end: clear),
+      SettingsTile("Collections", "rectangle.stack", 1, [bigNumber(state.saved.formatted()), label(saved, 12, color: Style.dim)], end: collections),
+      SettingsTile("Video tools", "wrench.and.screwdriver", 1, [ToolList(missing: state.missing)] + (copy == nil ? [] : [label(command.replacingOccurrences(of: "-", with: "\u{2011}"), 12, color: Style.dim)]),
+                   end: copy ?? label("Downloads of videos use these.", 12, color: Style.dim)),
+      SettingsTile("Downloads", "arrow.down.circle", 2, [bigNumber(size.first ?? " ", size.dropFirst().joined(separator: " ")), label(files, 12, color: Style.dim), SpaceBar(state.downloads)], end: finder),
+      SettingsTile("History", "clock", 2, [HistoryFacts(state.pages, state.days, until: state.today)], end: clear),
       SettingsTile("", "", 4, [AboutRow(update)]),
     ]
   }
@@ -137,7 +166,7 @@ final class SettingsView: BarView, OwnView {
 // MARK: Tiles
 
 /// A part of a tile whose height depends on its width.
-private protocol TilePart: NSView { func height(_ width: CGFloat) -> CGFloat }
+protocol TilePart: NSView { func height(_ width: CGFloat) -> CGFloat }
 
 /// A rounded box with a small title, its parts below each other, and maybe one more at the bottom.
 private final class SettingsTile: BarView {
@@ -196,7 +225,7 @@ private final class SettingsTile: BarView {
   }
 }
 
-@MainActor private func label(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, color: NSColor = Style.text, wraps: Bool = true) -> NSTextField {
+@MainActor func label(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, color: NSColor = Style.text, wraps: Bool = true) -> NSTextField {
   let label = wraps ? NSTextField(wrappingLabelWithString: text) : NSTextField(labelWithString: text)
   label.font = .systemFont(ofSize: size, weight: weight)
   label.textColor = color
@@ -208,7 +237,7 @@ private final class SettingsTile: BarView {
   ceil(text.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 16)
 }
 
-@MainActor private func bigNumber(_ number: String, _ unit: String = "") -> NSTextField {
+@MainActor func bigNumber(_ number: String, _ unit: String = "") -> NSTextField {
   let text = NSMutableAttributedString(string: number, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 30, weight: .bold), .foregroundColor: Style.text, .kern: -0.6])
   if !unit.isEmpty { text.append(NSAttributedString(string: " " + unit, attributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: Style.text])) }
   return NSTextField(labelWithAttributedString: text)

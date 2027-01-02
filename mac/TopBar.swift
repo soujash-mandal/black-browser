@@ -30,6 +30,7 @@ enum Style {
   static let track = tint(0.15, 0.15) // Of a progress line
   static let buttonTrack = tint(0.25, 0.2) // The same in a button
   static let fill = tint(0.85, 0.75)
+  static let second = tint(0.55, 0.45), third = tint(0.3, 0.25) // Parts of a chart, after the blue one
   static let logoTop = color(.white, hex(0x4a4a50))
   static let logoBottom = color(NSColor(srgbRed: 0.886, green: 0.886, blue: 0.906, alpha: 1), hex(0x232326))
   static let blue = NSColor(srgbRed: 0.184, green: 0.486, blue: 0.965, alpha: 1) // As in the logo

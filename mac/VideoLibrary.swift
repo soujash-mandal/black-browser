@@ -65,16 +65,28 @@ struct SavedVideo: Equatable, Sendable {
 
   struct Space: Equatable, Sendable {
     var files = 0, bytes = 0
+    var folders: [String: Int] = [:] // The bytes in the folder of each site
+
+    /// The largest ones, and the rest as Other at the end.
+    var parts: [(name: String, bytes: Int)] {
+      let sites = folders.filter { $0.value > 0 && $0.key != "Other" }.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+      let all = sites.map { (name: $0.key, bytes: $0.value) }, shown = Array(all.prefix(all.count == 3 && all.map(\.bytes).reduce(0, +) == bytes ? 3 : 2))
+      let rest = bytes - shown.map(\.bytes).reduce(0, +)
+      return shown + (rest > 0 ? [("Other", rest)] : [])
+    }
   }
 
   /// How much is in the folder, with every kind of file.
   nonisolated static func space(in folder: URL) -> Space {
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
-    var space = Space()
-    for case let file as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles) ?? .init() {
+    var space = Space(), site = ""
+    let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles) ?? .init()
+    for case let file as URL in all {
+      if all.level == 1 { site = file.lastPathComponent }
       guard let about = try? file.resourceValues(forKeys: keys), about.isRegularFile == true else { continue }
       space.files += 1
       space.bytes += about.fileSize ?? 0
+      if all.level > 1 { space.folders[site, default: 0] += about.fileSize ?? 0 }
     }
     return space
   }

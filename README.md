@@ -48,7 +48,13 @@ The button with three dots at the top right has most of these in a menu, and ope
 
 ## Settings
 
-**Cmd+,** opens the settings in a tab of their own, at `simple-browser://settings`. It is a board of tiles that show how the browser is set now: the theme, the search engine, the sites where ads are shown, how much space your downloads use, how many pages are in your history, and the version. You can change or clear each of them there.
+**Cmd+,** opens the settings in a tab of their own, at `simple-browser://settings`. It is a board of tiles that show how the browser is set now, and you can change or clear things there. It also shows some facts:
+
+- **Ads:** the sites where ads are shown, and how old the list of ads is.
+- **Collections:** how many pages and folders you have.
+- **Video tools:** if yt-dlp and ffmpeg, which downloads need, are on this Mac. If not, it has the command to install them.
+- **Downloads:** how much space they use, and which sites use the most.
+- **History:** how many pages it has, and a bar for each of the last seven days. Only the last visit to a page is kept, so each page counts once, on the day you last saw it.
 
 ## Theme
 
