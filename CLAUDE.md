@@ -43,6 +43,7 @@ The simplest browser possible, for browsing together with AI. The core idea is C
 ## Traps
 
 - WebKit refuses a whole blocking list for one rule it can't read, so `FilterList.swift` leaves out anything unusual.
+- If the browser's window is in full screen, macOS gives WebKit's full screen window a desktop as soon as it shows, unless it has `.fullScreenAuxiliary` by then. That desktop then stays behind, empty and black.
 - macOS can mark WebKit's full screen window with `NSWindow.StyleMask.fullScreen` by itself. Taking that mark away, or adding it, crashes the app.
 - WebKit can hand over a response without a status or type. That is not a download.
 - Some MP4 files look twice as long in Apple's player. `VideoRepair.swift` explains why.

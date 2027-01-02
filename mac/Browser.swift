@@ -403,6 +403,7 @@ final class BrowserWindow: NSWindow {
   func close(_ tab: Tab) {
     guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
     tab.dismissSheet()
+    PageFullScreen.close(tab.page)
     if tabs.count == 1 { return window.close() }
     tabs.remove(at: index)
     Plugins.closed(tab)
@@ -1170,7 +1171,7 @@ final class BrowserWindow: NSWindow {
     Plugins.closed(self)
     suggestions.hide()
     panel.hide()
-    for tab in tabs { tab.dismissSheet(); tab.watching = []; tab.own?.view.stop(); tab.page.removeFromSuperview() }
+    for tab in tabs { tab.dismissSheet(); PageFullScreen.close(tab.page); tab.watching = []; tab.own?.view.stop(); tab.page.removeFromSuperview() }
     onClose()
   }
 

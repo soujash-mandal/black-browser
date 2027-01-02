@@ -8,8 +8,15 @@ import WebKit
 
   static let setUp: Void = {
     let enter = NSSelectorFromString("enterFullScreenMode:"), exit = NSSelectorFromString("exitFullScreenMode:"), out = #selector(NSWindow.orderOut(_:))
+    let behave = #selector(setter: NSWindow.collectionBehavior)
     guard let kind = NSClassFromString("WebCoreFullScreenWindow") as? NSWindow.Type, kind.instancesRespond(to: enter), kind.instancesRespond(to: exit),
-      let old = class_getMethodImplementation(kind, out) else { return }
+      let old = class_getMethodImplementation(kind, out), let oldBehave = class_getMethodImplementation(kind, behave) else { return }
+    // From the start: if the browser's window is in full screen, macOS gives this one a desktop as soon as it shows, and that stays behind, empty and black
+    let stay: @convention(block) (NSWindow, UInt) -> Void = { window, asked in
+      let behavior = NSWindow.CollectionBehavior(rawValue: asked).subtracting(.fullScreenPrimary).union(.fullScreenAuxiliary)
+      unsafeBitCast(oldBehave, to: (@convention(c) (NSWindow, Selector, UInt) -> Void).self)(window, behave, behavior.rawValue)
+    }
+    class_replaceMethod(kind, behave, imp_implementationWithBlock(stay), "v@:Q")
     typealias Act = @convention(block) (NSWindow, Any?) -> Void
     let set = { (name: Selector, act: @escaping Act) in _ = class_replaceMethod(kind, name, imp_implementationWithBlock(act), "v@:@") }
     set(enter) { window, _ in
@@ -43,6 +50,11 @@ import WebKit
       before = NSApp.presentationOptions
       NSApp.presentationOptions = [.hideDock, .hideMenuBar] // Only while this app is in front
     }
+  }
+
+  /// Before its tab closes, or the window stays on the screen without the page.
+  static func close(_ page: WKWebView) {
+    if let window = page.window, grounds[window] != nil { window.orderOut(nil) }
   }
 
   private static func leave(_ window: NSWindow) {
