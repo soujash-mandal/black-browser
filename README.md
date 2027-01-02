@@ -95,6 +95,10 @@ A page just appears. Some sites, such as YouTube, slide or fade from one page to
 
 A video that goes full screen also fills the screen at once, without sliding to a desktop of its own. It closes with Esc, or when you open another tab.
 
+If a page can't be opened, Back returns to the page you were on. If a page crashes, it loads again by itself. If it crashes twice within half a minute, or came from a form, it waits for you to reload it.
+
+Email links open in your mail app. For a link to any other app, such as Zoom, the browser asks first.
+
 ## Ads
 
 Ads are blocked on every site, with WebKit's own blocker and [EasyList](https://easylist.to), a public list of where ads come from.
@@ -156,7 +160,7 @@ Collections have the pages you saved, by site and in your own folders, with the 
 
 **Replace Quality** saves the new file first. Only then does the old one go to the Trash. Deleting also moves files to the Trash, and you can undo it for a few seconds.
 
-Everything you download is saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. **Downloads** in the menu with three dots opens it. Videos and sounds also show in your collections, other files only in the folder. You can also remove the files in Finder: the link stays.
+Everything you download is saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. **Downloads** in the menu with three dots opens it. Videos and sounds also show in your collections, other files only in the folder. This includes **Download Image** and **Download Linked File** when you right-click. You can also remove the files in Finder: the link stays.
 Some sites send videos in a way that makes them look twice as long. The browser corrects that after the download, and for older videos when it first shows them. Nothing is lost: the picture and sound stay the same, and the old file goes to the Trash.
 The links and folders are kept on your Mac, in `~/Library/Application Support/Simple Browser/collections.json`, with small pictures in a folder beside it. When you save a page, the browser gets its picture once, without your cookies. If a video's page has none of its own, the card shows a frame of the video. **Clear History** keeps your collections.
 

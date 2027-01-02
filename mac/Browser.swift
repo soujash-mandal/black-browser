@@ -24,6 +24,7 @@ import WebKit
   var press: NewTabs.Press? // The last click on this page
   var triedTab: Date? // When the page last opened a tab, or tried to
   var isFollowing = false // On its way to what was clicked
+  var crashed: Date? // When its page last did
   var stopped = "" // The ad site that the page tried to go to
   var videos: [String: Video] = [:] // One for each frame that has one
   let download = VideoDownload()
@@ -46,6 +47,12 @@ import WebKit
       if a.floating != b.floating { return b.floating }
       return a.playing == b.playing ? a.area < b.area : b.playing
     }
+  }
+
+  /// An address failed to open, and the page before it is still there.
+  var canReturn: Bool {
+    guard !error.isEmpty, let item = page.backForwardList.currentItem else { return false }
+    return item.url.absoluteString != typed
   }
 
   /// Answers the page's question with Cancel.
@@ -503,7 +510,7 @@ final class BrowserWindow: NSWindow {
     let isArriving = !wasHome && !home.isHidden && active.ownPage == .home
     if isArriving { row.address.abortEditing() } // macOS gave it the keys when the page was hidden, with the old address
     home.show(for: active)
-    row.back.isEnabled = active.page.canGoBack || player != nil
+    row.back.isEnabled = canGoBack
     row.forward.isEnabled = active.page.canGoForward
     row.reload.isLoading = active.page.isLoading
     if row.address.currentEditor() == nil { // Not while an address is being typed
@@ -939,8 +946,23 @@ final class BrowserWindow: NSWindow {
     return hasZoom && zoom != PageSize.chosen
   }
 
-  @objc func goBack(_ sender: Any?) { if let player { player.goBack() } else { active.page.goBack() } }
-  @objc func goForward(_ sender: Any?) { active.page.goForward() }
+  private var canGoBack: Bool { active.page.canGoBack || active.canReturn || player != nil }
+
+  @objc func goBack(_ sender: Any?) {
+    if let player { return player.goBack() }
+    let returns = active.canReturn
+    (active.error, active.typed) = ("", "")
+    if !returns { active.page.goBack() }
+    update()
+    if returns, active.own == nil, active.ownPage != .home { window.makeFirstResponder(active.page) }
+  }
+
+  @objc func goForward(_ sender: Any?) {
+    (active.error, active.typed) = ("", "")
+    active.page.goForward()
+    update()
+  }
+
   /// An address that is still on its way: the page before it is the one on screen.
   private var pending: URL? {
     active.page.isLoading && active.page.url != active.page.backForwardList.currentItem?.url ? active.page.url : nil
@@ -948,7 +970,10 @@ final class BrowserWindow: NSWindow {
 
   // Not called reload: WKWebView has its own, which would get the menu's Cmd+R first.
   @objc func reloadPage(_ sender: Any?) {
-    if let url = pending ?? Browser.url(from: active.typed) { load(url) } // Not the page before it
+    if active.page.url == nil, let url = active.page.backForwardList.currentItem?.url, url.absoluteString == active.typed, active.request?.httpMethod ?? "GET" == "GET" {
+      active.chosen = url
+      active.page.reload() // It crashed. Loading its address would add it to the pages to go back to once more.
+    } else if let url = pending ?? Browser.url(from: active.typed) { load(url) } // Not the page before it
     else if let own = active.own { own.view.refresh() }
     else if active.typed.isEmpty, active.error.isEmpty, active.isEmpty { load(OwnPage.home.url); home.logo.play() }
     else if active.typed.isEmpty { active.page.reload() }
@@ -964,7 +989,7 @@ final class BrowserWindow: NSWindow {
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     switch item.action {
-    case #selector(goBack): active.page.canGoBack || player != nil
+    case #selector(goBack): canGoBack
     case #selector(goForward): active.page.canGoForward
     case #selector(copyForAI): hasSite
     case #selector(closeTab): showCloseState(item)
@@ -1011,6 +1036,10 @@ final class BrowserWindow: NSWindow {
 
   func webView(_ page: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
     if OwnPage.has(action.request.url) { return decisionHandler(mayOpen(action, in: page) ? .allow : .cancel) }
+    if let url = action.request.url, isForApp(url) {
+      decisionHandler(.cancel)
+      return openApp(for: url, from: action.sourceFrame, in: page)
+    }
     if action.targetFrame?.isMainFrame != false, stopAd(action, in: page) || holds(action, in: page) { return decisionHandler(.cancel) }
     if action.navigationType == .reload, action.targetFrame?.isMainFrame == true, active.page === page, active.isStale, !active.download.isRunning, active.request?.httpMethod ?? "GET" == "GET" {
       let tab = active!
@@ -1083,6 +1112,9 @@ final class BrowserWindow: NSWindow {
   func webView(_ page: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { save(download, from: page) }
   func webView(_ page: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { save(download, from: page) }
 
+  /// Download Image and Download Linked File in the menu of a right-click. WebKit has no public method for these.
+  @objc(_webView:contextMenuDidCreateDownload:) func webView(_ page: WKWebView, menuDidCreate download: WKDownload) { save(download, from: page) }
+
   private func save(_ download: WKDownload, from page: WKWebView) {
     let tab = tabs.first { $0.page === page }
     Download.start(download, from: page.backForwardList.currentItem?.url ?? tab?.opener, in: self)
@@ -1136,6 +1168,33 @@ final class BrowserWindow: NSWindow {
     tab.chosen = nil
     tab.error = error.localizedDescription
     tab.typed = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.absoluteString ?? ""
+    update()
+  }
+
+  /// Loads the page again: now, or when its tab is next selected. If it crashes again soon, or came from a form that would be sent twice, it waits for Reload.
+  func webViewWebContentProcessDidTerminate(_ page: WKWebView) {
+    guard let tab = tabs.first(where: { $0.page === page }), tab.saved == nil, tab.error.isEmpty else { return }
+    let item = page.backForwardList.currentItem
+    guard let url = tab.chosen ?? item?.url else { return update() }
+    let isAgain = tab.crashed.map { -$0.timeIntervalSinceNow < 30 } ?? false
+    tab.crashed = Date()
+    tab.dismissSheet()
+    PageFullScreen.close(page)
+    tab.videos = [:]
+    if isAgain || tab.request?.httpMethod ?? "GET" != "GET" {
+      tab.error = "The page crashed. Reload to try again."
+      tab.typed = url.absoluteString
+    } else if tab !== active {
+      var saved = SavedTab(tab)
+      (saved.address, saved.title) = (url, item?.title ?? "")
+      if url == item?.url { saved.state = page.interactionState as? Data }
+      tab.saved = saved
+    } else if url == item?.url {
+      tab.chosen = url // Or its own pages would not open
+      page.reload()
+    } else {
+      load(url)
+    }
     update()
   }
 
