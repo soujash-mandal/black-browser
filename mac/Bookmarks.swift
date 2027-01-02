@@ -4,6 +4,14 @@ struct Bookmark: Codable, Hashable {
   let id: UUID
   var title: String
   var url: URL
+  var folder: UUID? // The one it is in, on an empty tab
+
+  /// A folder is in the same list, with an address of its own. So versions of the app that don't know folders still keep every site.
+  static func folder(_ title: String) -> Bookmark {
+    let id = UUID()
+    return Bookmark(id: id, title: title, url: URL(string: "\(OwnPage.scheme)://folder/\(id)")!)
+  }
+  var isFolder: Bool { url.scheme == OwnPage.scheme && url.host == "folder" }
 }
 
 /// One plain list of pages, for the bar or for an empty tab, in the order the person puts them. It is kept in one file on this Mac.
@@ -44,20 +52,45 @@ struct Bookmark: Codable, Hashable {
     return all.first { Visit.shorten($0.url.absoluteString) == short }
   }
 
-  func add(_ url: URL, title: String) {
+  func add(_ url: URL, title: String, in folder: UUID? = nil) {
     guard bookmark(for: url) == nil else { return }
-    all.append(Bookmark(id: UUID(), title: title.isEmpty ? Visit.shorten(url.absoluteString) : title, url: url))
+    all.append(Bookmark(id: UUID(), title: title.isEmpty ? Visit.shorten(url.absoluteString) : title, url: url, folder: folder))
     save()
   }
 
-  /// Returns what puts it back in its place.
+  // MARK: Folders
+
+  var folders: [Bookmark] { all.filter(\.isFolder) }
+  /// What is in a folder, or beside the folders. What lost its folder is there too.
+  func list(in folder: UUID?) -> [Bookmark] {
+    let ids = Set(folders.map(\.id))
+    return all.filter { item in item.folder.flatMap { ids.contains($0) ? $0 : nil } == folder }
+  }
+
+  /// With a site, the folder takes its place and has it inside.
+  func addFolder(_ title: String, with id: UUID? = nil) {
+    let new = Bookmark.folder(title)
+    if let index = all.firstIndex(where: { $0.id == id }), all[index].folder == nil { all.insert(new, at: index) } else { all.append(new) }
+    if let id { put(id, in: new.id) } else { save() }
+  }
+
+  /// At the end of that folder, or of those beside the folders.
+  func put(_ id: UUID, in folder: UUID?) {
+    guard let index = all.firstIndex(where: { $0.id == id }), !all[index].isFolder else { return }
+    var item = all.remove(at: index)
+    item.folder = folder
+    all.append(item)
+    save()
+  }
+
+  /// A folder goes with all that is in it. Returns what puts it back in its place.
   @discardableResult func remove(_ id: UUID) -> () -> Void {
-    guard let index = all.firstIndex(where: { $0.id == id }) else { return {} }
-    let old = all.remove(at: index)
+    let old = all.enumerated().filter { $0.element.id == id || $0.element.folder == id }
+    guard !old.isEmpty else { return {} }
+    all.removeAll { $0.id == id || $0.folder == id }
     save()
     return { [self] in
-      guard bookmark(for: old.url) == nil else { return }
-      all.insert(old, at: min(index, all.count))
+      for (index, item) in old where bookmark(for: item.url) == nil { all.insert(item, at: min(index, all.count)) }
       save()
     }
   }
@@ -75,9 +108,11 @@ struct Bookmark: Codable, Hashable {
     save()
   }
 
-  func move(_ id: UUID, to index: Int) {
-    guard let from = all.firstIndex(where: { $0.id == id }), from != index, all.indices.contains(index) else { return }
-    all.insert(all.remove(at: from), at: index)
+  /// The place is among those in the same folder.
+  func move(_ id: UUID, to index: Int, in folder: UUID? = nil) {
+    let list = list(in: folder)
+    guard let from = all.firstIndex(where: { $0.id == id }), list.contains(all[from]), list.indices.contains(index), let to = all.firstIndex(of: list[index]), to != from else { return }
+    all.insert(all.remove(at: from), at: to)
     save()
   }
 }

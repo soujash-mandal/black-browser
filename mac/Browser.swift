@@ -160,7 +160,8 @@ final class BrowserWindow: NSWindow {
     content.addSubview(message)
     home.logo.onClick = { [weak self] in self?.focusAddress(nil) }
     home.onOpen = { [weak self] in self?.openBookmark($0, $1) }
-    home.onAdd = { [weak self] in self?.askForShortcut() }
+    home.onAdd = { [weak self] in self?.askForShortcut(in: $0) }
+    home.onAddFolder = { [weak self] in self?.askForFolder() }
     home.makeMenu = { [weak self] in self?.shortcutMenu($0) }
     home.frame = content.bounds
     home.autoresizingMask = [.width, .height]
@@ -245,7 +246,7 @@ final class BrowserWindow: NSWindow {
   }
 
   @objc private func bookmarksChanged() {
-    home.show(Bookmarks.shortcuts.all)
+    home.show(for: active)
     showBookmarks()
     showVideoTools()
   }
@@ -462,7 +463,7 @@ final class BrowserWindow: NSWindow {
     }
     let isArriving = !wasHome && !home.isHidden && active.ownPage == .home
     if isArriving { row.address.abortEditing() } // macOS gave it the keys when the page was hidden, with the old address
-    home.show(Bookmarks.shortcuts.all)
+    home.show(for: active)
     row.back.isEnabled = active.page.canGoBack || player != nil
     row.forward.isEnabled = active.page.canGoForward
     row.reload.isLoading = active.page.isLoading
@@ -500,6 +501,7 @@ final class BrowserWindow: NSWindow {
   @objc func goHome(_ sender: Any?) {
     let wasHome = !home.isHidden
     go(to: OwnPage.home.url)
+    home.folder = nil
     if wasHome { home.logo.play() } // Else it did as it appeared
     focusAddress(nil)
   }
