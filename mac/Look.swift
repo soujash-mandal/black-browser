@@ -157,14 +157,49 @@ final class BackdropButton: OptionButton {
   }
 }
 
-final class BackdropRow: BarView, TilePart {
-  private static let high: CGFloat = 76
-  private let buttons: [BackdropButton], names: [NSTextField]
+/// A small window with its tabs at that side.
+final class TabPositionButton: OptionButton {
+  private let position: TabPosition
 
-  init(_ buttons: [BackdropButton]) {
-    self.buttons = buttons
-    names = Backdrop.allCases.map { backdrop in
-      let name = label(backdrop.title, 12, color: backdrop == .chosen ? Style.text : Style.dim, wraps: false)
+  init(_ position: TabPosition) {
+    self.position = position
+    super.init(position.title, { position == .chosen }) { TabPosition.chosen = position }
+    layer?.cornerRadius = 10
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    super.paint()
+    layer?.borderWidth = isChosen ? 2 : 1
+    layer?.borderColor = (isChosen ? Style.accent : focused || hovered ? Style.edge : Style.border).cgColor
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    func fill(_ color: NSColor, _ place: NSRect, _ round: CGFloat = 0) { color.setFill(); NSBezierPath(roundedRect: place, xRadius: round, yRadius: round).fill() }
+    let all = bounds.insetBy(dx: 4, dy: 4)
+    NSBezierPath(roundedRect: all, xRadius: 7, yRadius: 7).addClip()
+    let side: CGRectEdge = position == .left ? .minXEdge : position == .right ? .maxXEdge : position == .top ? .minYEdge : .maxYEdge // NSButton lays out from the top
+    fill(Style.raised, all)
+    let (tabs, page) = all.divided(atDistance: position.isSide ? 44 : 16, from: side)
+    fill(Style.ground, page)
+    fill(Style.strip, tabs)
+    for index in 0..<3 {
+      let step = CGFloat(index), color = index == 0 ? Style.accent : Style.third
+      if position.isSide { fill(color, NSRect(x: tabs.minX + 7, y: tabs.minY + 10 + step * 14, width: 30, height: 7), 3) }
+      else { fill(color, NSRect(x: tabs.minX + 8 + step * 36, y: tabs.midY - 3.5, width: 30, height: 7), 3) }
+    }
+  }
+}
+
+/// Pictures to choose from, each with its name below.
+final class PictureRow: BarView, TilePart {
+  private static let high: CGFloat = 76
+  private let buttons: [OptionButton], names: [NSTextField]
+
+  init(_ title: String, _ choices: [(button: OptionButton, name: String)]) {
+    buttons = choices.map(\.button)
+    names = choices.map { choice in
+      let name = label(choice.name, 12, color: choice.button.isChosen ? Style.text : Style.dim, wraps: false)
       name.alignment = .center
       name.setAccessibilityElement(false) // The button says it
       return name
@@ -173,18 +208,18 @@ final class BackdropRow: BarView, TilePart {
     (buttons + names).forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.radioGroup)
-    setAccessibilityLabel("Background of a new tab")
+    setAccessibilityLabel(title)
   }
   required init?(coder: NSCoder) { fatalError() }
   override var mouseDownCanMoveWindow: Bool { false }
-  func height(_ width: CGFloat) -> CGFloat { BackdropRow.high + 6 + 16 }
+  func height(_ width: CGFloat) -> CGFloat { PictureRow.high + 6 + 16 }
 
   override func layout() {
     super.layout()
     let wide = (bounds.width - CGFloat(buttons.count - 1) * 12) / CGFloat(buttons.count)
     for (index, (button, name)) in zip(buttons, names).enumerated() {
-      button.frame = NSRect(x: CGFloat(index) * (wide + 12), y: 0, width: wide, height: BackdropRow.high)
-      name.frame = NSRect(x: button.frame.minX, y: BackdropRow.high + 6, width: wide, height: 16)
+      button.frame = NSRect(x: CGFloat(index) * (wide + 12), y: 0, width: wide, height: PictureRow.high)
+      name.frame = NSRect(x: button.frame.minX, y: PictureRow.high + 6, width: wide, height: 16)
     }
   }
 }

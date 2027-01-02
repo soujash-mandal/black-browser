@@ -9,8 +9,8 @@
   <key>CFBundleName</key><string>Simple Browser</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <!-- Both go up with every new build that is put to use. -->
-  <key>CFBundleShortVersionString</key><string>0.1.64</string>
-  <key>CFBundleVersion</key><string>64</string>
+  <key>CFBundleShortVersionString</key><string>0.1.66</string>
+  <key>CFBundleVersion</key><string>66</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key>

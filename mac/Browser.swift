@@ -100,7 +100,10 @@ final class BrowserWindow: NSWindow {
 /// The window, with its tabs.
 @MainActor final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigationDelegate, WKUIDelegate {
   let window = BrowserWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 716), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-  let content = ColorView(Style.ground)
+  let content = ColorView(Style.ground) // The page, or what is shown instead
+  private var titleBar: TitleBar!
+  private let rowBar = BarView() // Has the address row while the tabs are at the top
+  private var rowPlace: NSTitlebarAccessoryViewController!
   let message = NSTextField(wrappingLabelWithString: "")
   let home = HomeView() // In an empty tab
   private(set) var strip: TabStrip!
@@ -134,15 +137,16 @@ final class BrowserWindow: NSWindow {
     window.toolbarStyle = .unifiedCompact
     window.toolbar = NSToolbar() // Empty: it keeps the title bar on screen in full screen
 
-    strip = TabStrip(self, window: window)
+    titleBar = TitleBar(window)
+    strip = TabStrip(self)
     strip.onMove = { [weak self] in self?.moveTab($0, to: $1) }
     row = AddressRow(self)
     bookmarks.onOpen = { [weak self] in self?.openBookmark($0, $1) }
     bookmarks.onMove = { Bookmarks.shared.move($0, to: $1) }
     bookmarks.makeMenu = { [weak self] in self?.bookmarkMenu($0) }
     // The rows are part of the title bar, so macOS keeps them together in full screen.
-    addToTitleBar(strip, .right, Style.stripHeight)
-    addToTitleBar(row, .bottom, Style.rowHeight)
+    addToTitleBar(titleBar, .right, Style.stripHeight)
+    rowPlace = addToTitleBar(rowBar, .bottom, Style.rowHeight)
     bookmarksPlace = addToTitleBar(bookmarks, .bottom, BookmarksBar.height)
     showBookmarks()
 
@@ -157,7 +161,8 @@ final class BrowserWindow: NSWindow {
     home.frame = content.bounds
     home.autoresizingMask = [.width, .height]
     content.addSubview(home)
-    window.contentView = content
+    window.contentView = WindowContent(content, strip)
+    placeTabs()
     NSLayoutConstraint.activate([
       message.centerXAnchor.constraint(equalTo: content.centerXAnchor),
       message.topAnchor.constraint(equalTo: content.topAnchor, constant: 96),
@@ -176,6 +181,7 @@ final class BrowserWindow: NSWindow {
     NotificationCenter.default.addObserver(self, selector: #selector(searchEngineChanged), name: SearchEngine.changed, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(showVideoTools), name: Collections.progress, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(pageSizeChanged), name: PageSize.changed, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(placeTabs), name: TabPosition.changed, object: nil)
     newTab(nil)
   }
 
@@ -197,10 +203,38 @@ final class BrowserWindow: NSWindow {
     if hides { bookmarks.drop() }
     bookmarks.show(all)
     row.under.isHidden = !hides
-    guard bookmarksPlace.isHidden != hides else { return }
+    hide(bookmarksPlace, hides)
+  }
+
+  private func hide(_ place: NSTitlebarAccessoryViewController, _ hides: Bool) {
+    guard place.isHidden != hides else { return }
     let frame = window.frame
-    bookmarksPlace.isHidden = hides
+    place.isHidden = hides
     if !window.styleMask.contains(.fullScreen), window.frame != frame { window.setFrame(frame, display: true) } // The page makes room, not the window
+    fitBars()
+  }
+
+  /// The tabs go to the side chosen in Settings. Unless that is the top, the address row moves up beside the window buttons.
+  @objc private func placeTabs() {
+    let position = TabPosition.chosen, isTop = position == .top
+    suggestions.hide()
+    panel.hide()
+    picker.hide()
+    row.address.abortEditing()
+    strip.position = position
+    strip.start = isTop ? titleBar.start : Style.gap
+    row.start = isTop ? Style.gap : titleBar.start
+    for (bar, place) in [(strip, isTop ? titleBar : window.contentView), (row, isTop ? rowBar : titleBar)] as [(NSView, NSView?)] {
+      guard let place, bar.superview !== place else { continue }
+      place.addSubview(bar, positioned: .below, relativeTo: nil) // Behind the window buttons
+      bar.frame = place.bounds
+      bar.autoresizingMask = place === window.contentView ? [] : [.width, .height]
+    }
+    hide(rowPlace, !isTop)
+    window.contentView?.needsLayout = true
+    window.contentView?.layoutSubtreeIfNeeded()
+    window.minSize.width = isTop ? 400 : 480 // The window buttons take some of the address row
+    if !window.styleMask.contains(.fullScreen), window.frame.width < window.minSize.width { window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: window.minSize.width, height: window.frame.height)), display: true) }
     fitBars()
   }
 
@@ -1013,7 +1047,7 @@ final class BrowserWindow: NSWindow {
   }
 
   private func fitBars() {
-    for bar in [strip, row, bookmarks] as [NSView?] { bar?.frame.size.width = window.frame.width } // Not there yet when the window is first made
+    for bar in [titleBar, rowBar, bookmarks] as [NSView?] { bar?.frame.size.width = window.frame.width } // Not there yet when the window is first made
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -1040,6 +1074,6 @@ final class BrowserWindow: NSWindow {
 
   private func useFullScreenButtons(_ on: Bool) {
     for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(kind)?.isHidden = on }
-    strip.fullScreenButtons.forEach { $0.isHidden = !on }
+    titleBar.fullScreenButtons.forEach { $0.isHidden = !on }
   }
 }

@@ -149,10 +149,11 @@ class IconButton: NSButton, Painted {
 
 extension NSView {
   /// Moves here from where it was. The view itself is in its new place at once.
-  func slide(from old: CGFloat) {
-    guard old != frame.minX, !ReloadButton.reduceMotion else { return }
-    let slide = CABasicAnimation(keyPath: "position.x")
-    slide.fromValue = old - frame.minX
+  func slide(from old: CGFloat, down: Bool = false) {
+    let new = down ? frame.minY : frame.minX
+    guard old != new, !ReloadButton.reduceMotion else { return }
+    let slide = CABasicAnimation(keyPath: down ? "position.y" : "position.x")
+    slide.fromValue = old - new
     slide.toValue = 0
     slide.isAdditive = true // So a slide that is still going runs on smoothly
     slide.duration = 0.15
@@ -416,34 +417,42 @@ final class TabView: BarView {
 
   override func layout() {
     super.layout()
-    let middle = Style.stripHeight / 2 - frame.minY // In line with the window buttons
+    let middle = position.isSide ? bounds.height / 2 : Style.stripHeight / 2 - frame.minY // At the top, in line with the window buttons
+    let gap = box.minX
     close.isHidden = !selected && !hovered || isSmall
     let reach = CloseButton.side + 2 * CloseButton.around
-    close.frame = NSRect(x: bounds.width - TabView.gap - 6 - CloseButton.side - CloseButton.around, y: middle - reach / 2, width: reach, height: reach)
+    close.frame = NSRect(x: bounds.width - gap - 6 - CloseButton.side - CloseButton.around, y: middle - reach / 2, width: reach, height: reach)
     let height = title.intrinsicContentSize.height
-    icon.frame = NSRect(x: isSmall ? ((bounds.width - 16) / 2).rounded(.down) : TabView.gap + Style.gap, y: middle - 8, width: 16, height: 16)
+    icon.frame = NSRect(x: isSmall ? ((bounds.width - 16) / 2).rounded(.down) : gap + Style.gap, y: middle - 8, width: 16, height: 16)
     let left = icon.frame.maxX + Style.gap
     var right = close.frame.minX
     isNarrow = right - left < 40 // Then the sound icon takes the place of the site's icon
     icon.isHidden = isNarrow && !sound.isHidden
     sound.frame = isNarrow ? icon.frame : NSRect(x: right - 18, y: middle - 9, width: 18, height: 18)
     if close.isHidden {
-      right = max(left, bounds.width - TabView.gap - Style.gap)
+      right = max(left, bounds.width - gap - Style.gap)
       if !isNarrow { sound.frame.origin.x = right - 18 }
     }
     if !isNarrow, !sound.isHidden { right = sound.frame.minX - Style.gap / 2 }
     title.frame = NSRect(x: left, y: middle - height / 2, width: max(0, right - left), height: height)
     title.isHidden = isSmall || title.frame.width < 12 // Not half a letter
-    line.frame = NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
+    line.frame = position.isSide ? .zero : NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
     shape.path = outline()
   }
 
   override func draw(_ dirtyRect: NSRect) {
     guard hovered, !selected else { return }
     Style.hover.setFill()
-    let end = line.isHidden ? bounds.width : line.frame.minX
-    let box = NSRect(x: TabView.gap, y: TabView.gap - frame.minY, width: end - 2 * TabView.gap, height: Style.stripHeight - 2 * TabView.gap)
     NSBezierPath(roundedRect: box, xRadius: Style.radius, yRadius: Style.radius).fill()
+  }
+
+  private var position: TabPosition { strip?.position ?? .top }
+
+  /// What lights up under the mouse. Away from the top, the selected tab has this form too, as there is no address row for it to flow into.
+  private var box: NSRect {
+    if position.isSide { return bounds.insetBy(dx: Style.gap, dy: 1) }
+    let end = line.isHidden ? bounds.width : bounds.width - 1
+    return NSRect(x: TabView.gap, y: TabView.gap - frame.minY, width: max(0, end - 2 * TabView.gap), height: Style.stripHeight - 2 * TabView.gap)
   }
 
   override func paint() {
@@ -453,6 +462,7 @@ final class TabView: BarView {
 
   /// Round at the top. At the bottom it curves outwards, past its own sides, so it flows into the address row.
   private func outline() -> CGPath {
+    if position != .top { return CGPath(roundedRect: box, cornerWidth: Style.radius, cornerHeight: Style.radius, transform: nil) }
     let path = CGMutablePath(), round = Style.radius, right = bounds.width, end = bounds.height
     let corners = [(-round, end), (0, end), (0, 0), (right, 0), (right, end), (right + round, end)].map { CGPoint(x: $0.0, y: $0.1) }
     path.move(to: corners[0])
@@ -489,37 +499,34 @@ final class TabView: BarView {
   @objc private func closeClicked() { onClose() }
 }
 
-/// The row of tabs. It fills the title bar, behind the red, yellow and green buttons.
-/// With many tabs they shrink to their icons, and the selected one stays wider. Once those don't fit either, the row scrolls.
-final class TabStrip: BarView {
-  var tabs: [TabView] = [] {
-    didSet {
-      oldValue.filter { !tabs.contains($0) }.forEach { $0.removeFromSuperview() }
-      tabs.filter { $0.superview !== row }.forEach(row.addSubview)
-      if let held, !tabs.contains(held.tab) { self.held = nil } // It closed while it was dragged
-      needsLayout = true
+/// Where the tabs are in the window. Away from the top, the address row takes their place beside the window buttons.
+enum TabPosition: String, CaseIterable {
+  case top, bottom, left, right
+  static let changed = Notification.Name("TabPositionChanged")
+
+  static var chosen: TabPosition {
+    get { UserDefaults.standard.string(forKey: "tabPosition").flatMap(TabPosition.init) ?? .top }
+    set {
+      guard newValue != chosen else { return }
+      UserDefaults.standard.set(newValue.rawValue, forKey: "tabPosition")
+      NotificationCenter.default.post(name: changed, object: nil)
     }
   }
-  var onMove: (_ from: Int, _ to: Int) -> Void = { _, _ in }
-  private var held: (tab: TabView, grip: CGFloat, start: NSPoint, mouse: NSPoint?)? // The tab under the mouse, how far along it that is, and where the mouse went down and is now, in the window, once it drags
-  private var scroller: Timer? // While a tab is dragged to an end of the row
-  private let row = BarView() // Only the part of the tabs that fits. Its bounds move when they scroll
-  private let fade = CAGradientLayer() // At an end with more tabs
-  private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
-  let plus: IconButton
+
+  var title: String { rawValue.capitalized }
+  var isSide: Bool { self == .left || self == .right } // Then the tabs are below each other
+}
+
+/// The top of the window, behind the red, yellow and green buttons. It has the tabs, or the address row when those are elsewhere.
+final class TitleBar: BarView {
   /// macOS hides a window's own buttons in full screen. These are real ones too, and take their place there.
   let fullScreenButtons: [NSButton]
+  var start: CGFloat { fullScreenButtons[2].frame.maxX + Style.gap } // Where there is room beside them
 
-  init(_ browser: Browser, window: NSWindow) {
-    plus = IconButton("plus", "New Tab", browser, #selector(Browser.newTab(_:)))
+  init(_ window: NSWindow) {
     let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
     fullScreenButtons = kinds.compactMap { NSWindow.standardWindowButton($0, for: window.styleMask) }
-    super.init(Style.strip)
-    row.clipsToBounds = true
-    fade.startPoint = CGPoint(x: 0, y: 0.5)
-    fade.endPoint = CGPoint(x: 1, y: 0.5)
-    addSubview(row)
-    addSubview(plus)
+    super.init()
     for (kind, button) in zip(kinds, fullScreenButtons) {
       button.target = window
       if let own = window.standardWindowButton(kind) { button.frame = NSRect(x: own.frame.minX, y: (Style.stripHeight - own.frame.height) / 2, width: own.frame.width, height: own.frame.height) }
@@ -531,17 +538,90 @@ final class TabStrip: BarView {
     fullScreenButtons[2].action = #selector(NSWindow.toggleFullScreen(_:))
   }
   required init?(coder: NSCoder) { fatalError() }
+}
 
-  private var left: CGFloat { fullScreenButtons[2].frame.maxX + Style.gap }
-  private var room: CGFloat { max(0, bounds.width - left - Style.control - 2 * Style.gap) }
+/// All below the title bar: the page, and the tabs when they are not at the top.
+final class WindowContent: BarView {
+  let page: NSView
+  private let strip: TabStrip
+  private let edge = BarView(Style.divider) // In dark, the tabs and an empty tab have one colour
+
+  init(_ page: NSView, _ strip: TabStrip) {
+    self.page = page
+    self.strip = strip
+    super.init(Style.strip)
+    [page, edge].forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layout() {
+    super.layout()
+    let position = strip.superview === self ? strip.position : .top
+    let size = position.isSide ? (bounds.width < 700 ? 130 : 210) : Style.stripHeight
+    var tabs = NSRect.zero, line = NSRect.zero, rest = bounds
+    edge.isHidden = position == .top
+    if position != .top {
+      let side: CGRectEdge = position == .left ? .minXEdge : position == .right ? .maxXEdge : .maxYEdge
+      (tabs, rest) = bounds.divided(atDistance: size, from: side)
+      (line, rest) = rest.divided(atDistance: 1, from: side)
+      strip.frame = tabs
+      edge.frame = line
+    }
+    if page.frame != rest { page.frame = rest }
+  }
+}
+
+/// The row of tabs. At the top it fills the title bar, and at a side the tabs are below each other.
+/// With many tabs they shrink to their icons, and the selected one stays wider. Once those don't fit either, the row scrolls.
+final class TabStrip: BarView {
+  var tabs: [TabView] = [] {
+    didSet {
+      oldValue.filter { !tabs.contains($0) }.forEach { $0.removeFromSuperview() }
+      tabs.filter { $0.superview !== row }.forEach(row.addSubview)
+      if let held, !tabs.contains(held.tab) { self.held = nil } // It closed while it was dragged
+      needsLayout = true
+    }
+  }
+  var onMove: (_ from: Int, _ to: Int) -> Void = { _, _ in }
+  var position = TabPosition.top {
+    didSet {
+      drop()
+      seen.tab = nil // So the selected one comes into view
+      needsLayout = true
+    }
+  }
+  var start = Style.gap // Of the first tab. At the top, that is past the window buttons
+  private var held: (tab: TabView, grip: CGFloat, start: NSPoint, mouse: NSPoint?)? // The tab under the mouse, how far along it that is, and where the mouse went down and is now, in the window, once it drags
+  private var scroller: Timer? // While a tab is dragged to an end of the row
+  private let row = BarView() // Only the part of the tabs that fits. Its bounds move when they scroll
+  private let fade = CAGradientLayer() // At an end with more tabs
+  private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
+  let plus: IconButton
+
+  init(_ browser: Browser) {
+    plus = IconButton("plus", "New Tab", browser, #selector(Browser.newTab(_:)))
+    super.init(Style.strip)
+    row.clipsToBounds = true
+    addSubview(row)
+    addSubview(plus)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  // Lengths and places are along the row, so from the top down when the tabs are at a side.
+  private var isSide: Bool { position.isSide }
+  private func along(_ point: NSPoint) -> CGFloat { isSide ? point.y : point.x }
+  private func along(_ size: NSSize) -> CGFloat { isSide ? size.height : size.width }
+  private var room: CGFloat { max(0, along(bounds.size) - start - Style.control - 2 * Style.gap) }
   /// The selected one keeps room for its close button.
-  private var widths: (selected: CGFloat, other: CGFloat) {
+  private var lengths: (selected: CGFloat, other: CGFloat) {
+    if isSide { return (TabStrip.sideTab, TabStrip.sideTab) }
     let even = min(220, floor(room / CGFloat(max(1, tabs.count))))
     if even >= TabView.leastSelected { return (even, even) }
     return (TabView.leastSelected, max(TabView.least, floor((room - TabView.leastSelected) / CGFloat(max(1, tabs.count - 1)))))
   }
-  private func width(of tab: TabView) -> CGFloat { tab.selected ? widths.selected : widths.other }
-  private var total: CGFloat { tabs.map(width).reduce(0, +) }
+  private static let sideTab: CGFloat = 34
+  private func length(of tab: TabView) -> CGFloat { tab.selected ? lengths.selected : lengths.other }
+  private var total: CGFloat { tabs.map(length).reduce(0, +) }
 
   func press(_ tab: TabView, _ event: NSEvent) {
     drop() // In case macOS kept the end of the last one to itself
@@ -552,9 +632,9 @@ final class TabStrip: BarView {
   func drag(_ event: NSEvent) -> Bool {
     guard let held, let from = tabs.firstIndex(of: held.tab) else { return false }
     if held.mouse == nil {
-      guard abs(event.locationInWindow.x - held.start.x) > 4 else { return false }
+      guard abs(along(event.locationInWindow) - along(held.start)) > 4 else { return false }
       layoutSubtreeIfNeeded() // The click may have selected it, which makes it wider
-      self.held?.grip = min(max((row.convert(held.start, from: nil).x - held.tab.frame.minX) / max(1, held.tab.frame.width), 0), 1)
+      self.held?.grip = min(max((along(row.convert(held.start, from: nil)) - along(held.tab.frame.origin)) / max(1, along(held.tab.frame.size)), 0), 1)
       row.addSubview(held.tab) // Above the others
     }
     self.held?.mouse = event.locationInWindow
@@ -565,10 +645,10 @@ final class TabStrip: BarView {
   /// At an end, the row scrolls on, also while the mouse stands still.
   private func follow() {
     guard let held, let mouse = held.mouse, let from = tabs.firstIndex(of: held.tab) else { return }
-    let to = Int(((place(of: held.tab, at: from) - left) / max(1, widths.other)).rounded())
+    let to = Int(((place(of: held.tab, at: from) - start) / max(1, lengths.other)).rounded())
     if to != from { onMove(from, to) }
     arrange(slides: to != from)
-    let x = convert(mouse, from: nil).x - left, edge = TabView.least
+    let x = along(convert(mouse, from: nil)) - start, edge = TabView.least
     let step: CGFloat = x < edge && scrolled > 0 ? -10 : x > room - edge && scrolled < total - room ? 10 : 0
     scroller?.invalidate()
     guard step != 0 else { return }
@@ -596,31 +676,33 @@ final class TabStrip: BarView {
   }
 
   private func place(of tab: TabView, at index: Int) -> CGFloat {
-    guard let held, held.tab === tab, let mouse = held.mouse else { return left + tabs[..<index].map(width).reduce(0, +) }
-    let size = width(of: tab), start = left + scrolled // Never further than what shows
-    return min(max((row.convert(mouse, from: nil).x - held.grip * size).rounded(), start), start + min(total, room) - size)
+    guard let held, held.tab === tab, let mouse = held.mouse else { return start + tabs[..<index].map(length).reduce(0, +) }
+    let size = length(of: tab), first = start + scrolled // Never further than what shows
+    return min(max((along(row.convert(mouse, from: nil)) - held.grip * size).rounded(), first), first + min(total, room) - size)
   }
 
   private func arrange(slides: Bool = false) {
     for (index, tab) in tabs.enumerated() {
-      let old = tab.frame.minX
-      tab.frame = NSRect(x: place(of: tab, at: index), y: Style.gap / 2, width: width(of: tab), height: Style.stripHeight - Style.gap / 2)
+      let old = along(tab.frame.origin), place = place(of: tab, at: index), length = length(of: tab), top = position == .top ? Style.gap / 2 : 0
+      tab.frame = isSide ? NSRect(x: 0, y: place, width: bounds.width, height: length) : NSRect(x: place, y: top, width: length, height: Style.stripHeight - top)
       tab.needsLayout = true
       if held == nil { tab.findMouse() }
-      if slides, held?.tab !== tab { tab.slide(from: old) }
+      if slides, held?.tab !== tab { tab.slide(from: old, down: isSide) }
     }
   }
 
   // MARK: More tabs than fit
 
-  private var scrolled: CGFloat { row.bounds.minX - row.frame.minX }
+  private var scrolled: CGFloat { along(row.bounds.origin) - along(row.frame.origin) }
   private func scroll(to x: CGFloat) {
     let most = max(0, total - room), x = min(max(0, x), most)
-    row.setBoundsOrigin(NSPoint(x: row.frame.minX + x, y: 0))
+    row.setBoundsOrigin(isSide ? NSPoint(x: 0, y: row.frame.minY + x) : NSPoint(x: row.frame.minX + x, y: 0))
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     fade.frame = row.layer?.bounds ?? .zero
-    let edge = NSNumber(value: 2 * Style.radius / max(1, row.frame.width)), end = NSNumber(value: 1 - edge.doubleValue)
+    fade.startPoint = isSide ? CGPoint(x: 0.5, y: 0) : CGPoint(x: 0, y: 0.5)
+    fade.endPoint = isSide ? CGPoint(x: 0.5, y: 1) : CGPoint(x: 1, y: 0.5)
+    let edge = NSNumber(value: 2 * Style.radius / max(1, along(row.frame.size))), end = NSNumber(value: 1 - edge.doubleValue)
     fade.locations = [0, edge, end, 1]
     fade.colors = [x > 0 ? CGColor.clear : .black, CGColor.black, CGColor.black, x < most ? CGColor.clear : .black]
     row.layer?.mask = most > 0 ? fade : nil
@@ -629,8 +711,8 @@ final class TabStrip: BarView {
 
   /// With a part of the next one, if there is one.
   private func reveal(_ tab: TabView) {
-    let start = tab.frame.minX - left, more = TabView.least
-    scroll(to: min(max(scrolled, start + tab.frame.width + more - room), start - more))
+    let place = along(tab.frame.origin) - start, more = TabView.least
+    scroll(to: min(max(scrolled, place + along(tab.frame.size) + more - room), place - more))
   }
 
   override func scrollWheel(with event: NSEvent) {
@@ -643,8 +725,9 @@ final class TabStrip: BarView {
   override func layout() {
     super.layout()
     let old = scrolled, shown = min(total, room), selected = tabs.first(where: \.selected)
-    row.frame = NSRect(x: left - Style.radius, y: 0, width: shown + 2 * Style.radius, height: Style.stripHeight) // With room for the curves of the selected tab
-    plus.frame.origin = NSPoint(x: left + shown + Style.gap, y: (Style.stripHeight - Style.control) / 2)
+    let first = start - Style.radius, long = shown + 2 * Style.radius // With room for the curves of the selected tab
+    row.frame = isSide ? NSRect(x: 0, y: first, width: bounds.width, height: long) : NSRect(x: first, y: 0, width: long, height: Style.stripHeight)
+    plus.frame.origin = isSide ? NSPoint(x: 10, y: start + shown + Style.tight) : NSPoint(x: start + shown + Style.gap, y: (Style.stripHeight - Style.control) / 2)
     scroll(to: old)
     arrange()
     if let selected, held == nil, seen != (selected, tabs.count, room) { reveal(selected) }
@@ -693,6 +776,7 @@ final class AddressRow: BarView {
   private let plate = ColorView(Style.accentPlate) // Behind Update and the menu's button, which are one while there is an update
   let video: OpenerButton, download: DownloadButton, save, collection, star: IconButton
   private var wanted: [IconButton] = [] // Those that the page has a use for
+  var start = Style.gap { didSet { needsLayout = true } } // Further in when the window buttons are beside it
   let field = BarView(Style.field)
   let under = BarView(Style.under) // Not while the bookmarks are below
   let icon: NSImageView = FieldIcon() // The site's or the search engine's, at the start of the field
@@ -779,25 +863,26 @@ final class AddressRow: BarView {
   override func layout() {
     super.layout()
     under.frame = NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
-    var x = Style.gap
+    let top = (bounds.height - Style.control) / 2 // In the title bar there is a little less room
+    var x = start
     for button in [back, forward, reload, home] as [NSButton] {
-      button.frame.origin = NSPoint(x: x, y: Style.gap)
+      button.frame.origin = NSPoint(x: x, y: top)
       x += Style.control + Style.tight
     }
     x += Style.gap - Style.tight
-    menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: Style.gap)
+    menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: top)
     let height = address.intrinsicContentSize.height
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
-    update.isHidden = update.toolTip == nil || bounds.width < 500
-    update.frame.origin = NSPoint(x: menuButton.frame.minX - update.frame.width, y: Style.gap)
+    update.isHidden = update.toolTip == nil || bounds.width - start < 490
+    update.frame.origin = NSPoint(x: menuButton.frame.minX - update.frame.width, y: top)
     plate.isHidden = update.isHidden
     plate.frame = update.frame.union(menuButton.frame)
     menuButton.contentTintColor = update.isHidden ? Style.text : Style.accentText
-    collection.frame.origin = NSPoint(x: (update.isHidden ? menuButton.frame.minX : plate.frame.minX - Style.gap + Style.tight) - Style.tight - Style.control, y: Style.gap)
-    save.frame.origin = NSPoint(x: collection.frame.minX - Style.tight - Style.control, y: Style.gap)
+    collection.frame.origin = NSPoint(x: (update.isHidden ? menuButton.frame.minX : plate.frame.minX - Style.gap + Style.tight) - Style.tight - Style.control, y: top)
+    save.frame.origin = NSPoint(x: collection.frame.minX - Style.tight - Style.control, y: top)
     let left = save.frame.minX - Style.tight - Style.control
     download.isHidden = left - Style.gap - x < 160
-    download.frame.origin = NSPoint(x: download.isHidden ? save.frame.minX : left, y: Style.gap)
+    download.frame.origin = NSPoint(x: download.isHidden ? save.frame.minX : left, y: top)
     let end = download.frame.minX - Style.gap
     var right = end
     let count = max(0, Int((end - x - 160) / Style.control))
@@ -805,12 +890,12 @@ final class AddressRow: BarView {
     for button in [star, video] {
       button.isHidden = !shown.contains(button)
       if button.isHidden { continue }
-      button.frame.origin = NSPoint(x: right - Style.control, y: Style.gap)
+      button.frame.origin = NSPoint(x: right - Style.control, y: top)
       right -= Style.control
     }
-    field.frame = NSRect(x: x, y: Style.gap, width: max(0, end - x), height: Style.control)
+    field.frame = NSRect(x: x, y: top, width: max(0, end - x), height: Style.control)
     icon.frame = NSRect(x: Style.gap, y: (Style.control - 16) / 2, width: 16, height: 16)
-    let start = icon.frame.maxX + Style.gap
-    address.frame = NSRect(x: start, y: (Style.control - height) / 2, width: max(0, right - x - start - Style.gap), height: height)
+    let text = icon.frame.maxX + Style.gap
+    address.frame = NSRect(x: text, y: (Style.control - height) / 2, width: max(0, right - x - text - Style.gap), height: height)
   }
 }
