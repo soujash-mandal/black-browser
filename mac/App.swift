@@ -36,7 +36,7 @@ import AppKit
     NSApp.activate(ignoringOtherApps: true)
   }
 
-  func applicationDidBecomeActive(_ notification: Notification) { browsers.forEach { $0.resumeSuggestions() } }
+  func applicationDidBecomeActive(_ notification: Notification) { browsers.forEach { $0.resumeSuggestions(); $0.showUpdate() } }
 
   @objc func newWindow(_ sender: Any?) {
     // A little below and to the right of the current window, so both can be seen.
@@ -125,7 +125,7 @@ import AppKit
     return true
   }
 
-  /// The menu of the button with three dots. Its items go to the window in use, as those of the menu bar do.
+  /// The menu of the button with three lines. Its items go to the window in use, as those of the menu bar do.
   func makeMoreMenu(for browser: Browser) -> NSMenu {
     let pages = NSMenu(title: "History")
     pages.items = [item("Show All History", #selector(Browser.openHistory(_:)), "y"), .separator()]
@@ -156,22 +156,21 @@ import AppKit
       item("Copy Page for AI", #selector(Browser.copyForAI(_:)), "c", [.command, .shift]),
       .separator(),
       item("Settings…", #selector(Browser.openSettings(_:)), ","),
-      item("About Simple Browser", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
-      item("Quit Simple Browser", #selector(NSApplication.terminate(_:)), "q"),
       .separator(),
       version,
     ]
     if let new {
       let wait = Update.hasToWait
       let update = NSMenuItem(title: "Update to \(new.name)" + (wait ? " After the Download" : ""), action: wait ? nil : #selector(updateApp(_:)), keyEquivalent: "")
-      menu.insertItem(update, at: menu.items.count - 1)
+      menu.items = [update, .separator()] + menu.items
     }
     return menu
   }
 
   @objc func updateApp(_ sender: Any?) {
+    let waits = Update.hasToWait
     Update.restart(browsers)
-    browsers.first { $0.window === NSApp.mainWindow }?.showNote("Couldn't update. Quit the app and open it again.")
+    browsers.first { $0.window === NSApp.mainWindow }?.showNote(waits ? "Update once the download is done" : "Couldn't update. Quit the app and open it again.")
   }
 
   @objc func showDownloads(_ sender: Any?) { VideoLibrary.open() }

@@ -233,16 +233,6 @@ class OpenerButton: IconButton {
     pressed = false
     hovered = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false // The menu kept the mouse to itself
   }
-}
-
-/// Three dots, one above the other.
-final class MenuButton: OpenerButton {
-  init(_ target: AnyObject, _ action: Selector) {
-    super.init("ellipsis", "Menu", target, action)
-    image = MenuButton.dots(3)
-    setAccessibilityLabel("Menu")
-  }
-  required init?(coder: NSCoder) { fatalError() }
 
   /// Three in a column, which Apple has no symbol for.
   static func dots(_ size: CGFloat) -> NSImage {
@@ -252,6 +242,26 @@ final class MenuButton: OpenerButton {
     }
     image.isTemplate = true
     return image
+  }
+}
+
+/// For the newer build that is waiting, left of the menu. Hidden when there is none.
+final class UpdateButton: IconButton {
+  init(_ target: AnyObject, _ action: Selector) {
+    super.init("arrow.clockwise", "Update", target, action)
+    image = nil
+    imagePosition = .noImage
+    attributedTitle = NSAttributedString(string: "Update", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
+    frame.size.width = ceil(attributedTitle.size().width) + 24
+    layer?.cornerRadius = Style.control / 2
+    isHidden = true
+    repaint()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func paint() {
+    let dark = pressed ? 0.25 : hovered ? 0.12 : 0
+    layer?.backgroundColor = (Style.blue.blended(withFraction: dark, of: .black) ?? Style.blue).cgColor
   }
 }
 
@@ -667,7 +677,8 @@ final class AddressRow: BarView {
   let back, forward, home: IconButton
   let reload: ReloadButton
   let address: NSTextField = AddressField()
-  let menuButton: MenuButton
+  let menuButton: OpenerButton
+  let update: UpdateButton
   let video: OpenerButton, download: DownloadButton, save, collection, star: IconButton
   private var wanted: [IconButton] = [] // Those that the page has a use for
   let field = BarView(Style.field)
@@ -679,7 +690,8 @@ final class AddressRow: BarView {
     forward = IconButton("chevron.right", "Forward", browser, #selector(Browser.goForward(_:)))
     reload = ReloadButton(browser, #selector(Browser.reloadOrStop(_:)))
     home = IconButton("house", "Home (⇧⌘H)", browser, #selector(Browser.goHome(_:)))
-    menuButton = MenuButton(browser, #selector(Browser.openMenu(_:)))
+    menuButton = OpenerButton("line.3.horizontal", "Menu", browser, #selector(Browser.openMenu(_:)))
+    update = UpdateButton(browser, #selector(Browser.updateApp(_:)))
     video = OpenerButton("play.rectangle", "Video Tools", browser, #selector(Browser.openVideoPanel(_:)))
     download = DownloadButton(browser, #selector(Browser.openDownload(_:)))
     save = IconButton("plus.circle", "Save to Collection (⌘D)", browser, #selector(Browser.savePage(_:)))
@@ -705,11 +717,19 @@ final class AddressRow: BarView {
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
     [video, star].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, home, field, video, star, download, save, collection, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    [back, forward, reload, home, field, video, star, download, save, collection, update, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
   func showEngine() { address.placeholderAttributedString = Style.hint("Search with \(SearchEngine.chosen.title) or enter an address") }
+
+  func showUpdate(_ version: String?) {
+    let label = version.map { "Update to \($0)" }
+    guard label != update.toolTip else { return }
+    update.toolTip = label
+    update.setAccessibilityLabel(update.toolTip)
+    needsLayout = true
+  }
 
   func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?, isMarked: Bool) {
     let new = [(self.video as IconButton, video), (star, save)].filter(\.1).map(\.0)
@@ -754,7 +774,9 @@ final class AddressRow: BarView {
     menuButton.frame.origin = NSPoint(x: bounds.width - Style.control - Style.gap, y: Style.gap)
     let height = address.intrinsicContentSize.height
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
-    collection.frame.origin = NSPoint(x: menuButton.frame.minX - Style.tight - Style.control, y: Style.gap)
+    update.isHidden = update.toolTip == nil || bounds.width < 500
+    update.frame.origin = NSPoint(x: menuButton.frame.minX - Style.gap - update.frame.width, y: Style.gap)
+    collection.frame.origin = NSPoint(x: (update.isHidden ? menuButton.frame.minX : update.frame.minX - Style.gap + Style.tight) - Style.tight - Style.control, y: Style.gap)
     save.frame.origin = NSPoint(x: collection.frame.minX - Style.tight - Style.control, y: Style.gap)
     let left = save.frame.minX - Style.tight - Style.control
     download.isHidden = left - Style.gap - x < 160

@@ -44,7 +44,7 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | Option+P | Float the video on top, or put it back |
 | Option+D | Show the qualities to download |
 
-The button with three dots at the top right has most of these in a menu, and opens the folder with your downloads.
+The button with three lines at the top right has most of these in a menu, and opens the folder with your downloads.
 
 ## Settings
 
@@ -52,12 +52,12 @@ The button with three dots at the top right has most of these in a menu, and ope
 
 ## Theme
 
-**Theme** in the menu with three dots, or in the View menu, makes the browser light or dark. **Same as Mac**, which it starts with, follows the setting of your Mac.
+**Theme** in the menu with three lines, or in the View menu, makes the browser light or dark. **Same as Mac**, which it starts with, follows the setting of your Mac.
 Sites that have a light and a dark look follow it too. The video player is always dark.
 
 ## Updates
 
-The menu with three dots shows the app's version at the bottom. After `mac/build.sh` has made a newer one, **Update to** its version is there too.
+The menu with three lines shows the app's version at the bottom. When a newer build is there, a blue **Update** button shows at the top right, next to the menu, and **Update to** its version is the first thing in the menu.
 It restarts the app and brings back your windows and tabs. Text that you typed on a page may be lost. While something is downloading, it waits until that is done.
 The app looks only at its own place on your Mac, not at GitHub.
 
@@ -119,7 +119,7 @@ Collections have the pages you saved, by site and in your own folders, with the 
 
 **Replace Quality** saves the new file first. Only then does the old one go to the Trash. Deleting also moves files to the Trash, and you can undo it for a few seconds.
 
-Everything you download is saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. **Downloads** in the menu with three dots opens it. Videos and sounds also show in your collections, other files only in the folder. You can also remove the files in Finder: the link stays.
+Everything you download is saved in `Movies/Simple Browser`, in one folder for each site, such as `youtube.com`. **Downloads** in the menu with three lines opens it. Videos and sounds also show in your collections, other files only in the folder. You can also remove the files in Finder: the link stays.
 Some sites send videos in a way that makes them look twice as long. The browser corrects that after the download, and for older videos when it first shows them. Nothing is lost: the picture and sound stay the same, and the old file goes to the Trash.
 The links and folders are kept on your Mac, in `~/Library/Application Support/Simple Browser/collections.json`, with small pictures in a folder beside it. When you save a page, the browser gets its picture once, without your cookies. If a video's page has none of its own, the card shows a frame of the video. **Clear History** keeps your collections.
 
@@ -143,7 +143,7 @@ Click the video to pause it, and double-click to fill the screen. The controls g
 
 ## Copy for AI
 
-**Cmd+Shift+C**, or **Copy Page for AI** in the menu with three dots, puts a short text description of the current tab on the clipboard, to paste into any AI chat instead of a screenshot.
+**Cmd+Shift+C**, or **Copy Page for AI** in the menu with three lines, puts a short text description of the current tab on the clipboard, to paste into any AI chat instead of a screenshot.
 It has the page's title and address, the last thing you clicked, any text you selected, and what is on screen.
 
 Text typed into fields is left out, as are sign-in tokens in addresses. Anything else on the page is included, so check it before you share it.

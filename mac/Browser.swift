@@ -373,6 +373,7 @@ final class BrowserWindow: NSWindow {
       if isArriving { focusAddress(nil) }
     }
     showIcon()
+    showUpdate()
     bookmarks.show(Bookmarks.shared.all) // An icon may have arrived
     showVideoTools()
   }
@@ -621,6 +622,10 @@ final class BrowserWindow: NSWindow {
       showNote(result)
     }
   }
+
+  /// Looked for whenever the window changes or is used again, so it needs no timer.
+  func showUpdate() { row.showUpdate(Update.waiting?.name) }
+  @objc func updateApp(_ sender: Any?) { (NSApp.delegate as? AppDelegate)?.updateApp(sender) }
 
   /// Opens the menu under its button, with their right edges in line.
   @objc func openMenu(_ sender: Any?) {
@@ -960,7 +965,7 @@ final class BrowserWindow: NSWindow {
 
   func windowDidMove(_ notification: Notification) { suggestions.hide() }
   func windowDidResignKey(_ notification: Notification) { suggestions.pause() }
-  func windowDidBecomeKey(_ notification: Notification) { resumeSuggestions() }
+  func windowDidBecomeKey(_ notification: Notification) { resumeSuggestions(); showUpdate() }
   func windowWillEnterFullScreen(_ notification: Notification) { suggestions.hide(); panel.hide(); picker.hide() }
 
   func windowDidResize(_ notification: Notification) {

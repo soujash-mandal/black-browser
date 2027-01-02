@@ -674,7 +674,7 @@ private final class SideCell: BarView {
     }
     count.stringValue = "\(row.count)"
     dots = PanelButton("ellipsis", "More", size: 13) { [weak self] in if let self { makeMenu().open(under: dots) } }
-    dots.image = MenuButton.dots(2.5)
+    dots.image = OpenerButton.dots(2.5)
     dots.isHidden = true
     icon.contentTintColor = Style.dim
     icon.imageScaling = .scaleProportionallyDown
@@ -855,7 +855,7 @@ final class Card: BarView {
     picture.symbolConfiguration = .init(pointSize: 32, weight: .regular)
     pill = Pill(self, #selector(download))
     dots = OpenerButton("ellipsis", "More", self, #selector(openMenu)) // Stays lit while its menu is open
-    dots.image = MenuButton.dots(2.5)
+    dots.image = OpenerButton.dots(2.5)
     dots.contentTintColor = Style.dim
     dots.setAccessibilityLabel("More")
     stop = PanelButton("xmark", "Stop Download", size: 11) { [weak self] in if let self, let item { owner?.stopDownload(item) } }
