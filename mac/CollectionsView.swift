@@ -37,7 +37,6 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private(set) var chosen: String? // The id of a row
   private var showsSites = false // Closed again in each new tab, so the sites are not in sight
   private var renaming: String?
-  private var undoNew: (() -> Void)? // While a new folder gets its first name
   private(set) var player: VideoPlayerPage?
 
   init(_ browser: Browser?) {
@@ -290,10 +289,36 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
 
   // MARK: Folders and sites
 
+  /// Asks for the name first. Nothing is made before that.
   func addFolder(with items: [CollectionItem] = []) {
-    let id = store.addFolder(with: items)
-    rename(id)
-    undoNew = { [weak self] in self?.store.deleteFolder(id) }
+    guard let window, window.attachedSheet == nil else { return }
+    let (alert, field) = folderAlert()
+    alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.addFolder(named: field.stringValue, with: items) } }
+  }
+
+  func folderAlert() -> (NSAlert, NSTextField) {
+    let alert = NSAlert(), field = NameField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
+    alert.messageText = "New Folder"
+    alert.informativeText = "What should it be called?"
+    field.placeholderString = "Name"
+    field.setAccessibilityLabel("Name of the folder")
+    alert.accessoryView = field
+    field.button = alert.addButton(withTitle: "Create")
+    alert.addButton(withTitle: "Cancel")
+    alert.window.initialFirstResponder = field
+    return (alert, field)
+  }
+
+  /// One that has this name already is used instead.
+  func addFolder(named name: String, with items: [CollectionItem]) {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return }
+    if let old = store.folders.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+      if items.isEmpty { browser?.showNote("You already have “\(old.name)”") } else { store.put(items, in: old.id) }
+      choose(old.id)
+    } else {
+      choose(store.addFolder(name, with: items))
+    }
   }
 
   /// Its name can be typed at once.
@@ -323,8 +348,7 @@ final class CollectionsView: BarView, OwnView, NSTableViewDataSource, NSTableVie
   private func endRenaming(_ name: String?) {
     guard let id = renaming else { return }
     renaming = nil
-    if let name { store.rename(id, to: name) } else { undoNew?() }
-    undoNew = nil
+    if let name { store.rename(id, to: name) }
     rows = [] // Also takes away the field
     show()
     if window?.firstResponder === window { window?.makeFirstResponder(side) }
@@ -588,6 +612,16 @@ private final class SideHeading: BarView {
     let size = name.intrinsicContentSize
     name.frame = NSRect(x: Style.gap + 16 + Style.gap / 2, y: (bounds.height - size.height) / 2, width: ceil(size.width) + 4, height: size.height)
   }
+}
+
+/// Its button can be clicked once there is a name.
+private final class NameField: NSTextField {
+  weak var button: NSButton? { didSet { check() } }
+  override func textDidChange(_ notification: Notification) {
+    super.textDidChange(notification)
+    check()
+  }
+  private func check() { button?.isEnabled = !stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 /// A filled button as wide as the list.

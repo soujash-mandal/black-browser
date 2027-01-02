@@ -148,7 +148,7 @@ struct CollectionItem: Equatable, Sendable {
   func items(in folder: PageFolder) -> [CollectionItem] { items.filter(folder.has) }
   func folders(of item: CollectionItem) -> [PageFolder] { kept.folders.filter { $0.has(item) } }
 
-  func addFolder(_ name: String = "New Folder", with items: [CollectionItem] = []) -> String {
+  func addFolder(_ name: String, with items: [CollectionItem] = []) -> String {
     let new = PageFolder(name: String(name.prefix(100)), items: Set(items.map(\.id)))
     change { $0.folders.insert(new, at: 0) }
     return new.id

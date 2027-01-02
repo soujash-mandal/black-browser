@@ -142,7 +142,6 @@ import AppKit
       item("New Window", #selector(newWindow(_:)), "n"),
       .separator(),
       history,
-      item("Collections", #selector(Browser.openCollections(_:)), "j"),
       item("Save to Collection", #selector(Browser.savePage(_:)), "d"),
       item("Bookmark This Page", #selector(Browser.toggleBookmark(_:)), "d", [.command, .shift]),
       item("Hide Bookmarks Bar", #selector(Browser.toggleBookmarksBar(_:)), "b", [.command, .shift]),
