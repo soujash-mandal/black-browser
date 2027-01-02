@@ -407,7 +407,7 @@ final class BrowserWindow: NSWindow {
   }
 
   @objc func openHistory(_ sender: Any?) { show(.history) }
-  @objc func openCollections(_ sender: Any?) { show(.collections) }
+  @objc func openCollections(_ sender: Any?) { showNew(.collections) } // There can be many, each at its own folder or site
   @objc func openSettings(_ sender: Any?) { show(.settings) }
 
   /// For what open pages load from now on. What they show already changes with a reload.
@@ -422,6 +422,11 @@ final class BrowserWindow: NSWindow {
       tab.typed = ""
       return select(tab)
     }
+    showNew(own)
+  }
+
+  /// In a new or empty tab, also when another has it already.
+  private func showNew(_ own: OwnPage) {
     if !active.isEmpty { newTab(nil) }
     go(to: own.url)
   }
@@ -531,7 +536,7 @@ final class BrowserWindow: NSWindow {
   }
 
   func openCollection(_ site: String) {
-    show(.collections)
+    showNew(.collections)
     (active.own?.view as? CollectionsView)?.choose(site)
   }
 

@@ -125,7 +125,7 @@ Drag a bookmark to put it somewhere else in the bar. Click it to open the page, 
 
 ## Collections
 
-Collections have the pages you saved, by site and in your own folders, with the videos you downloaded. **Cmd+J**, or **Collections** in the View menu, shows them in a tab of their own, at `simple-browser://collections`.
+Collections have the pages you saved, by site and in your own folders, with the videos you downloaded. **Cmd+J**, or **Collections** in the View menu, shows them in a tab of their own, at `simple-browser://collections`. Each time opens one more tab, so you can have several folders or sites open.
 
 - **Save a page:** click the plus in a circle beside the Collections button, or press Cmd+D. The page is saved, and you can tick the folders it belongs in or type the name of a new one. If you pick none, it is still saved under its site. For a saved page it is a green check mark: click that to change its folders or remove it. A video that you download is saved with its page.
 - **All Sites:** the list of your sites starts out hidden. Click **All Sites** to show or hide it. It is hidden again in each new Collections tab.
