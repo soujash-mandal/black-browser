@@ -660,7 +660,7 @@ final class DownloadButton: OpenerButton {
     super.paint()
     track.backgroundColor = Style.buttonTrack.cgColor
     fill.backgroundColor = Style.text.cgColor
-    dot.borderColor = Style.field.cgColor
+    dot.borderColor = Style.front.cgColor
     dot.backgroundColor = (mark == .done ? NSColor.systemGreen : .systemOrange).cgColor
   }
 }

@@ -69,13 +69,15 @@ private final class PageView: WKWebView, Painted {
   }
 }
 
-/// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab and Cmd+1 to Cmd+9 before the page, which could keep them.
+/// Lets the menu have Ctrl+Tab, Ctrl+Shift+Tab, Cmd+Option+Left and Right, and Cmd+1 to Cmd+9 before the page, which could keep them.
 final class BrowserWindow: NSWindow {
   private static let digits: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25, 83, 84, 85, 86, 87, 88, 89, 91, 92] // 1 to 9, also on the number pad
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    let isTabNumber = BrowserWindow.digits.contains(event.keyCode) && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
-    if event.keyCode == 48 || isTabNumber, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+    let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    let isTabNumber = BrowserWindow.digits.contains(event.keyCode) && modifiers == .command
+    let isTabArrow = [123, 124].contains(event.keyCode) && modifiers == [.command, .option]
+    if event.keyCode == 48 || isTabNumber || isTabArrow, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)
   }
 }
@@ -252,6 +254,7 @@ final class BrowserWindow: NSWindow {
     active = tab
     suggestions.hide()
     row.address.abortEditing()
+    window.makeFirstResponder(nil) // Or macOS gives the keys of a view that gets hidden to the address, with the old tab's address in it
     let saved = tab.saved
     if let saved { load(saved) }
     update()
@@ -479,8 +482,7 @@ final class BrowserWindow: NSWindow {
   /// Saves at once, and asks for its folders. For a page that is saved already, it only shows them.
   @objc func savePage(_ sender: Any?) {
     guard let url = webPage else { return }
-    row.layoutSubtreeIfNeeded()
-    let store = Collections.shared, button: NSView = row.save.isHidden ? row.menuButton : row.save
+    let store = Collections.shared, button = row.save
     if closesPicker(button) { return }
     if let item = store.item(for: url) { return picker.open(for: item, isNew: false, under: button) }
     let link = store.save(url, title: VideoInfo.clean(active.page.title ?? ""), hasVideo: active.video != nil || Collections.youTubeID(url) != nil)
@@ -524,7 +526,7 @@ final class BrowserWindow: NSWindow {
   func showIcon() {
     let shown = row.address.currentEditor()?.string ?? row.address.stringValue, engine = SearchEngine.chosen
     var isSearch = false
-    if let url = active.page.url, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
+    if let url = active.page.url, OwnPage(url) == nil, shown == url.absoluteString, url.host == active.iconSite, let icon = active.icon {
       row.icon.image = icon
     } else {
       let url = typedURL(shown)

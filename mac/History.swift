@@ -153,6 +153,9 @@ enum PrivateFile {
 
   // MARK: Questions
 
+  /// How many pages there are.
+  var count: Int { visits.count }
+
   /// The latest first.
   func recent() -> [Visit] {
     if let sorted { return sorted }

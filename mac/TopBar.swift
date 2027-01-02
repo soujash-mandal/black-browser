@@ -227,6 +227,7 @@ final class ReloadButton: IconButton {
 /// A button that opens a menu, as soon as the mouse is down.
 class OpenerButton: IconButton {
   override func mouseDown(with event: NSEvent) {
+    guard isEnabled else { return }
     pressed = true
     sendAction(action, to: target) // Returns when the menu closes
     pressed = false
@@ -238,14 +239,20 @@ class OpenerButton: IconButton {
 final class MenuButton: OpenerButton {
   init(_ target: AnyObject, _ action: Selector) {
     super.init("ellipsis", "Menu", target, action)
-    image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
-      for y in [3.0, 8, 13] { NSBezierPath(ovalIn: NSRect(x: 6.5, y: y - 1.5, width: 3, height: 3)).fill() }
-      return true
-    }
-    image?.isTemplate = true
+    image = MenuButton.dots(3)
     setAccessibilityLabel("Menu")
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  /// Three in a column, which Apple has no symbol for.
+  static func dots(_ size: CGFloat) -> NSImage {
+    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+      for place in [-1.0, 0, 1] { NSBezierPath(ovalIn: NSRect(x: 8 - size / 2, y: 8 + place * size * 5 / 3 - size / 2, width: size, height: size)).fill() }
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
 }
 
 /// The line of the menu that sets how large the page is. The menu stays open, so it can be clicked again.
@@ -326,10 +333,16 @@ final class TabView: BarView {
   var onSelect: () -> Void = {}
   var onClose: () -> Void = {}
   private var close: CloseButton!
-  private var selected = false { didSet { if selected != oldValue { showState() } } }
+  private(set) var selected = false { didSet { if selected != oldValue { showState(); strip?.needsLayout = true } } }
   private var hovered = false { didSet { if hovered != oldValue { showState() } } }
   private var isNarrow = false
+  private var isSmall: Bool { !selected && bounds.width < TabView.leastSelected } // Only the icon, in the middle
+  private var wasJustSelected = false // By the click before this one
+  static let least: CGFloat = 36 // Room for the icon
+  static let leastSelected: CGFloat = 64 // And for the close button
+  private static let gap = Style.gap / 2 // All around what lights up under the mouse, the same as above the selected tab
   private let shape = CAShapeLayer() // Behind the selected tab
+  private let inside = NSView() // For the mouse. The tab itself can't clip, because of its curves, and then macOS takes the whole window for its visible part
 
   init() {
     super.init()
@@ -342,10 +355,12 @@ final class TabView: BarView {
     sound.image = NSImage(systemSymbolName: "speaker.wave.2.fill", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
     sound.contentTintColor = Style.text
     sound.isHidden = true
-    [icon, title, sound, close, line].forEach(addSubview)
+    inside.clipsToBounds = true
+    inside.autoresizingMask = [.width, .height]
+    [inside, icon, title, sound, close, line].forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.radioButton)
-    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    inside.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     showState()
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -357,6 +372,7 @@ final class TabView: BarView {
     icon.contentTintColor = Style.dim
     title.stringValue = text
     self.selected = selected
+    if hovered { needsDisplay = true } // The line beside it may come or go
     if sound.isHidden == hasSound { sound.isHidden = !hasSound; needsLayout = true }
     toolTip = text
     setAccessibilityLabel(hasSound ? "\(text), playing sound" : text)
@@ -367,36 +383,36 @@ final class TabView: BarView {
   private func showState() {
     title.textColor = selected || hovered ? Style.text : Style.dim
     close.contentTintColor = title.textColor
-    close.isHidden = !selected && !hovered
     shape.isHidden = !selected
     needsLayout = true
     needsDisplay = true
   }
 
   /// Also after the tabs have moved under a mouse that stands still.
-  func findMouse() { hovered = NSApp.isActive && window.map { visibleRect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false }
+  func findMouse() { hovered = NSApp.isActive && window.map { inside.visibleRect.contains(inside.convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false }
   override func mouseEntered(with event: NSEvent) { hovered = true }
   override func mouseExited(with event: NSEvent) { hovered = false }
 
   override func layout() {
     super.layout()
     let middle = Style.stripHeight / 2 - frame.minY // In line with the window buttons
+    close.isHidden = !selected && !hovered || isSmall
     let reach = CloseButton.side + 2 * CloseButton.around
-    close.frame = NSRect(x: bounds.width - 6 - CloseButton.side - CloseButton.around, y: middle - reach / 2, width: reach, height: reach)
+    close.frame = NSRect(x: bounds.width - TabView.gap - 6 - CloseButton.side - CloseButton.around, y: middle - reach / 2, width: reach, height: reach)
     let height = title.intrinsicContentSize.height
-    icon.frame = NSRect(x: Style.gap, y: middle - 8, width: 16, height: 16)
+    icon.frame = NSRect(x: isSmall ? ((bounds.width - 16) / 2).rounded(.down) : TabView.gap + Style.gap, y: middle - 8, width: 16, height: 16)
     let left = icon.frame.maxX + Style.gap
     var right = close.frame.minX
     isNarrow = right - left < 40 // Then the sound icon takes the place of the site's icon
     icon.isHidden = isNarrow && !sound.isHidden
     sound.frame = isNarrow ? icon.frame : NSRect(x: right - 18, y: middle - 9, width: 18, height: 18)
     if close.isHidden {
-      right = max(left, bounds.width - Style.gap)
+      right = max(left, bounds.width - TabView.gap - Style.gap)
       if !isNarrow { sound.frame.origin.x = right - 18 }
     }
     if !isNarrow, !sound.isHidden { right = sound.frame.minX - Style.gap / 2 }
     title.frame = NSRect(x: left, y: middle - height / 2, width: max(0, right - left), height: height)
-    title.isHidden = title.frame.width < 12 // Not half a letter
+    title.isHidden = isSmall || title.frame.width < 12 // Not half a letter
     line.frame = NSRect(x: bounds.width - 1, y: middle - 8, width: 1, height: 16)
     shape.path = outline()
   }
@@ -404,8 +420,9 @@ final class TabView: BarView {
   override func draw(_ dirtyRect: NSRect) {
     guard hovered, !selected else { return }
     Style.hover.setFill()
-    let middle = Style.stripHeight / 2 - frame.minY
-    NSBezierPath(roundedRect: NSRect(x: 2, y: middle - Style.control / 2, width: bounds.width - 4, height: Style.control), xRadius: Style.radius, yRadius: Style.radius).fill()
+    let end = line.isHidden ? bounds.width : line.frame.minX
+    let box = NSRect(x: TabView.gap, y: TabView.gap - frame.minY, width: end - 2 * TabView.gap, height: Style.stripHeight - 2 * TabView.gap)
+    NSBezierPath(roundedRect: box, xRadius: Style.radius, yRadius: Style.radius).fill()
   }
 
   override func paint() {
@@ -431,7 +448,8 @@ final class TabView: BarView {
   private func isOnClose(_ event: NSEvent) -> Bool { close.frame.contains(convert(event.locationInWindow, from: nil)) }
   override func mouseDown(with event: NSEvent) {
     strip?.press(self, event)
-    close.pressed = isNarrow && !close.isHidden && isOnClose(event)
+    if event.clickCount < 2 { wasJustSelected = !selected } // It gets wider then, so a double click could end on the close button
+    close.pressed = isNarrow && !close.isHidden && !wasJustSelected && isOnClose(event)
     if !close.pressed { onSelect() }
   }
   override func mouseDragged(with event: NSEvent) {
@@ -445,23 +463,28 @@ final class TabView: BarView {
     close.pressed = false
     if isOnClose(event) { onClose() }
   }
-  private var strip: TabStrip? { superview as? TabStrip }
+  private var strip: TabStrip? { superview?.superview as? TabStrip }
   override func accessibilityPerformPress() -> Bool { onSelect(); return true }
   @objc private func closeClicked() { onClose() }
 }
 
 /// The row of tabs. It fills the title bar, behind the red, yellow and green buttons.
+/// With many tabs they shrink to their icons, and the selected one stays wider. Once those don't fit either, the row scrolls.
 final class TabStrip: BarView {
   var tabs: [TabView] = [] {
     didSet {
       oldValue.filter { !tabs.contains($0) }.forEach { $0.removeFromSuperview() }
-      tabs.filter { $0.superview !== self }.forEach(addSubview)
+      tabs.filter { $0.superview !== row }.forEach(row.addSubview)
       if let held, !tabs.contains(held.tab) { self.held = nil } // It closed while it was dragged
       needsLayout = true
     }
   }
   var onMove: (_ from: Int, _ to: Int) -> Void = { _, _ in }
-  private var held: (tab: TabView, grip: CGFloat, start: CGFloat, mouse: CGFloat?)? // The tab under the mouse, how far along it that is, and where the mouse is once it drags
+  private var held: (tab: TabView, grip: CGFloat, start: NSPoint, mouse: NSPoint?)? // The tab under the mouse, how far along it that is, and where the mouse went down and is now, in the window, once it drags
+  private var scroller: Timer? // While a tab is dragged to an end of the row
+  private let row = BarView() // Only the part of the tabs that fits. Its bounds move when they scroll
+  private let fade = CAGradientLayer() // At an end with more tabs
+  private var seen: (tab: TabView?, count: Int, room: CGFloat) = (nil, 0, 0) // When the selected tab was last brought into view
   let plus: IconButton
   /// macOS hides a window's own buttons in full screen. These are real ones too, and take their place there.
   let fullScreenButtons: [NSButton]
@@ -471,6 +494,10 @@ final class TabStrip: BarView {
     let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
     fullScreenButtons = kinds.compactMap { NSWindow.standardWindowButton($0, for: window.styleMask) }
     super.init(Style.strip)
+    row.clipsToBounds = true
+    fade.startPoint = CGPoint(x: 0, y: 0.5)
+    fade.endPoint = CGPoint(x: 1, y: 0.5)
+    addSubview(row)
     addSubview(plus)
     for (kind, button) in zip(kinds, fullScreenButtons) {
       button.target = window
@@ -485,62 +512,122 @@ final class TabStrip: BarView {
   required init?(coder: NSCoder) { fatalError() }
 
   private var left: CGFloat { fullScreenButtons[2].frame.maxX + Style.gap }
-  private var tabWidth: CGFloat { min(220, floor((bounds.width - left - Style.control - 2 * Style.gap) / CGFloat(max(1, tabs.count)))) }
+  private var room: CGFloat { max(0, bounds.width - left - Style.control - 2 * Style.gap) }
+  /// The selected one keeps room for its close button.
+  private var widths: (selected: CGFloat, other: CGFloat) {
+    let even = min(220, floor(room / CGFloat(max(1, tabs.count))))
+    if even >= TabView.leastSelected { return (even, even) }
+    return (TabView.leastSelected, max(TabView.least, floor((room - TabView.leastSelected) / CGFloat(max(1, tabs.count - 1)))))
+  }
+  private func width(of tab: TabView) -> CGFloat { tab.selected ? widths.selected : widths.other }
+  private var total: CGFloat { tabs.map(width).reduce(0, +) }
 
   func press(_ tab: TabView, _ event: NSEvent) {
     drop() // In case macOS kept the end of the last one to itself
-    let x = convert(event.locationInWindow, from: nil).x
-    held = (tab, (x - tab.frame.minX) / max(1, tab.frame.width), x, nil)
+    held = (tab, 0, event.locationInWindow, nil)
   }
 
   /// The tab follows the mouse, and the others make room for it. False while it is still a click.
   func drag(_ event: NSEvent) -> Bool {
     guard let held, let from = tabs.firstIndex(of: held.tab) else { return false }
-    let x = convert(event.locationInWindow, from: nil).x
     if held.mouse == nil {
-      guard abs(x - held.start) > 4 else { return false }
-      addSubview(held.tab) // Above the others
+      guard abs(event.locationInWindow.x - held.start.x) > 4 else { return false }
+      layoutSubtreeIfNeeded() // The click may have selected it, which makes it wider
+      self.held?.grip = min(max((row.convert(held.start, from: nil).x - held.tab.frame.minX) / max(1, held.tab.frame.width), 0), 1)
+      row.addSubview(held.tab) // Above the others
     }
-    self.held?.mouse = x
-    let to = Int(((place(of: held.tab, at: from) - left) / max(1, tabWidth)).rounded())
-    if to != from { onMove(from, to) }
-    arrange(slides: to != from)
+    self.held?.mouse = event.locationInWindow
+    follow()
     return true
   }
 
+  /// At an end, the row scrolls on, also while the mouse stands still.
+  private func follow() {
+    guard let held, let mouse = held.mouse, let from = tabs.firstIndex(of: held.tab) else { return }
+    let to = Int(((place(of: held.tab, at: from) - left) / max(1, widths.other)).rounded())
+    if to != from { onMove(from, to) }
+    arrange(slides: to != from)
+    let x = convert(mouse, from: nil).x - left, edge = TabView.least
+    let step: CGFloat = x < edge && scrolled > 0 ? -10 : x > room - edge && scrolled < total - room ? 10 : 0
+    scroller?.invalidate()
+    guard step != 0 else { return }
+    let next = Timer(timeInterval: 1 / 60, repeats: false) { [weak self] _ in
+      guard let self, self.held?.mouse != nil else { return }
+      scroll(to: scrolled + step)
+      follow()
+    }
+    scroller = next
+    RunLoop.main.add(next, forMode: .common)
+  }
+
   func drop() {
+    scroller?.invalidate()
     guard let held else { return }
     self.held = nil
     guard held.mouse != nil else { return }
     CATransaction.begin()
     CATransaction.setCompletionBlock { [weak self] in // Once it has settled, back in order for VoiceOver
-      if let self, self.held == nil { tabs.forEach(addSubview) }
+      if let self, self.held == nil { tabs.forEach(row.addSubview) }
     }
     arrange(slides: true)
+    reveal(held.tab) // Its own place can be a bit further than what shows
     CATransaction.commit()
   }
 
   private func place(of tab: TabView, at index: Int) -> CGFloat {
-    guard let held, held.tab === tab, let mouse = held.mouse else { return left + CGFloat(index) * tabWidth }
-    return min(max((mouse - held.grip * tabWidth).rounded(), left), left + CGFloat(tabs.count - 1) * tabWidth)
+    guard let held, held.tab === tab, let mouse = held.mouse else { return left + tabs[..<index].map(width).reduce(0, +) }
+    let size = width(of: tab), start = left + scrolled // Never further than what shows
+    return min(max((row.convert(mouse, from: nil).x - held.grip * size).rounded(), start), start + min(total, room) - size)
   }
 
   private func arrange(slides: Bool = false) {
-    let width = tabWidth
     for (index, tab) in tabs.enumerated() {
       let old = tab.frame.minX
-      tab.frame = NSRect(x: place(of: tab, at: index), y: Style.gap / 2, width: width, height: Style.stripHeight - Style.gap / 2)
+      tab.frame = NSRect(x: place(of: tab, at: index), y: Style.gap / 2, width: width(of: tab), height: Style.stripHeight - Style.gap / 2)
       tab.needsLayout = true
       if held == nil { tab.findMouse() }
       if slides, held?.tab !== tab { tab.slide(from: old) }
     }
   }
 
+  // MARK: More tabs than fit
+
+  private var scrolled: CGFloat { row.bounds.minX - row.frame.minX }
+  private func scroll(to x: CGFloat) {
+    let most = max(0, total - room), x = min(max(0, x), most)
+    row.setBoundsOrigin(NSPoint(x: row.frame.minX + x, y: 0))
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    fade.frame = row.layer?.bounds ?? .zero
+    let edge = NSNumber(value: 2 * Style.radius / max(1, row.frame.width)), end = NSNumber(value: 1 - edge.doubleValue)
+    fade.locations = [0, edge, end, 1]
+    fade.colors = [x > 0 ? CGColor.clear : .black, CGColor.black, CGColor.black, x < most ? CGColor.clear : .black]
+    row.layer?.mask = most > 0 ? fade : nil
+    CATransaction.commit()
+  }
+
+  /// With a part of the next one, if there is one.
+  private func reveal(_ tab: TabView) {
+    let start = tab.frame.minX - left, more = TabView.least
+    scroll(to: min(max(scrolled, start + tab.frame.width + more - room), start - more))
+  }
+
+  override func scrollWheel(with event: NSEvent) {
+    guard total > room else { return super.scrollWheel(with: event) }
+    let way = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+    scroll(to: scrolled - way * (event.hasPreciseScrollingDeltas ? 1 : TabView.least))
+    tabs.forEach { $0.findMouse() }
+  }
+
   override func layout() {
     super.layout()
-    let width = tabWidth
+    let old = scrolled, shown = min(total, room), selected = tabs.first(where: \.selected)
+    row.frame = NSRect(x: left - Style.radius, y: 0, width: shown + 2 * Style.radius, height: Style.stripHeight) // With room for the curves of the selected tab
+    plus.frame.origin = NSPoint(x: left + shown + Style.gap, y: (Style.stripHeight - Style.control) / 2)
+    scroll(to: old)
     arrange()
-    plus.frame.origin = NSPoint(x: left + CGFloat(tabs.count) * width + Style.gap, y: (Style.stripHeight - Style.control) / 2)
+    if let selected, held == nil, seen != (selected, tabs.count, room) { reveal(selected) }
+    seen = (selected, tabs.count, room)
   }
 }
 
@@ -617,20 +704,23 @@ final class AddressRow: BarView {
     icon.target = browser
     icon.action = #selector(Browser.focusAddress(_:))
     [icon, address].forEach(field.addSubview)
-    [video, download, save, star].forEach { $0.contentTintColor = Style.dim }
-    [back, forward, reload, home, field, video, download, save, star, collection, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
+    [video, star].forEach { $0.contentTintColor = Style.dim }
+    [back, forward, reload, home, field, video, star, download, save, collection, menuButton, under].forEach(addSubview) // The page's buttons lie on the field
   }
   required init?(coder: NSCoder) { fatalError() }
 
   func showEngine() { address.placeholderAttributedString = Style.hint("Search with \(SearchEngine.chosen.title) or enter an address") }
 
   func show(video: Bool, download: Bool, save: Bool, isSaved: Bool, collection: String?, isMarked: Bool) {
-    let new = [(self.video as IconButton, video), (self.download, download), (self.save, save), (star, save)].filter(\.1).map(\.0)
+    let new = [(self.video as IconButton, video), (star, save)].filter(\.1).map(\.0)
     if new != wanted { wanted = new; needsLayout = true }
+    self.save.isEnabled = save // They stay in their places, so the address doesn't change its width from page to page
+    self.download.isEnabled = download
     let label = isSaved ? "Saved to Collection (⌘D)" : "Save to Collection (⌘D)"
     if self.save.toolTip != label {
       self.save.toolTip = label
       self.save.image = NSImage(systemSymbolName: isSaved ? "checkmark.circle.fill" : "plus.circle", accessibilityDescription: label)?.withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+      self.save.contentTintColor = isSaved ? .systemGreen : Style.text
       self.save.setAccessibilityLabel(label)
     }
     let mark = isMarked ? "Remove Bookmark (⇧⌘D)" : "Bookmark This Page (⇧⌘D)"
@@ -665,11 +755,15 @@ final class AddressRow: BarView {
     let height = address.intrinsicContentSize.height
     // In a narrow window the address comes first. All that is left out is in the menu too, except the video tools.
     collection.frame.origin = NSPoint(x: menuButton.frame.minX - Style.tight - Style.control, y: Style.gap)
-    let end = collection.frame.minX - Style.gap
+    save.frame.origin = NSPoint(x: collection.frame.minX - Style.tight - Style.control, y: Style.gap)
+    let left = save.frame.minX - Style.tight - Style.control
+    download.isHidden = left - Style.gap - x < 160
+    download.frame.origin = NSPoint(x: download.isHidden ? save.frame.minX : left, y: Style.gap)
+    let end = download.frame.minX - Style.gap
     var right = end
     let count = max(0, Int((end - x - 160) / Style.control))
-    let shown = [download, save, star, video].filter(wanted.contains).prefix(count)
-    for button in [star, save, download, video] {
+    let shown = [star, video].filter(wanted.contains).prefix(count)
+    for button in [star, video] {
       button.isHidden = !shown.contains(button)
       if button.isHidden { continue }
       button.frame.origin = NSPoint(x: right - Style.control, y: Style.gap)
