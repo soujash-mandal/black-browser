@@ -322,7 +322,7 @@ final class BrowserWindow: NSWindow {
     ]
     tab.sound = PageSound(tab.page) { [weak self] in self?.update() }
     tab.view.onSelect = { [weak self, weak tab] in if let tab { self?.select(tab) } }
-    tab.view.onClose = { [weak self, weak tab] in if let tab { self?.close(tab) } }
+    tab.view.onClose = { [weak self, weak tab] in if let tab { self?.closeTogether(tab) } }
     tabs.append(tab)
     strip.tabs = tabs.map(\.view)
     Plugins.opened(tab)
@@ -331,6 +331,7 @@ final class BrowserWindow: NSWindow {
   }
 
   func select(_ tab: Tab) {
+    strip.unpick()
     panel.hide()
     picker.hide()
     let old = active
@@ -402,6 +403,12 @@ final class BrowserWindow: NSWindow {
     if tab === active { select(tabs[min(index, tabs.count - 1)]) } else { update() }
   }
 
+  /// With the others that are picked. The active one goes last, so that none of them comes to the front and loads.
+  private func closeTogether(_ tab: Tab) {
+    let views = strip.together(with: tab.view), all = tabs.filter { views.contains($0.view) }
+    (all.filter { $0 !== active } + all.filter { $0 === active }).forEach(close)
+  }
+
   private func moveTab(_ from: Int, to: Int) {
     tabs.insert(tabs.remove(at: from), at: to)
     Plugins.moved(tabs[to], from: from, in: self)
@@ -409,7 +416,7 @@ final class BrowserWindow: NSWindow {
     update()
   }
 
-  @objc func closeTab(_ sender: Any?) { close(active) }
+  @objc func closeTab(_ sender: Any?) { closeTogether(active) }
   @objc func nextTab(_ sender: Any?) { step(1) }
   @objc func previousTab(_ sender: Any?) { step(-1) }
 
@@ -924,6 +931,7 @@ final class BrowserWindow: NSWindow {
     case #selector(goBack): active.page.canGoBack || player != nil
     case #selector(goForward): active.page.canGoForward
     case #selector(copyForAI): hasSite
+    case #selector(closeTab): showCloseState(item)
     case #selector(savePage): webPage != nil
     case #selector(toggleBookmark): showBookmarkState(item)
     case #selector(toggleBookmarksBar): showBarState(item)
@@ -940,6 +948,12 @@ final class BrowserWindow: NSWindow {
     guard hasSite, let url = active.page.url else { return }
     AdBlocker.toggle(for: url)
     reloadPage(sender)
+  }
+
+  private func showCloseState(_ item: NSMenuItem) -> Bool {
+    let count = strip.together(with: active.view).count
+    item.title = count > 1 ? "Close \(count) Tabs" : "Close Tab"
+    return true
   }
 
   private func showBookmarkState(_ item: NSMenuItem) -> Bool {

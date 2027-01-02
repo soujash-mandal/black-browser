@@ -464,6 +464,7 @@ final class TabView: BarView {
   private var close: CloseButton!
   private(set) var selected = false { didSet { if selected != oldValue { showState(); strip?.needsLayout = true } } }
   private var hovered = false { didSet { if hovered != oldValue { showState() } } }
+  fileprivate(set) var picked = false { didSet { if picked != oldValue { setAccessibilitySelected(picked); showState() } } } // With others, to close them together
   private var isNarrow = false
   private var isSmall: Bool { !selected && bounds.width < TabView.leastSelected } // Only the icon, in the middle
   private var wasJustSelected = false // By the click before this one
@@ -518,7 +519,7 @@ final class TabView: BarView {
 
   /// Only the selected tab and the one under the mouse can be closed, so the others have more room for their names.
   private func showState() {
-    title.textColor = selected || hovered ? Style.text : Style.onGlass
+    title.textColor = selected || hovered || picked ? Style.text : Style.onGlass
     close.contentTintColor = title.textColor
     plate.isHidden = !selected
     needsLayout = true
@@ -556,8 +557,8 @@ final class TabView: BarView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard hovered, !selected else { return }
-    Style.hover.setFill()
+    guard hovered || picked, !selected else { return }
+    (picked ? Style.chosen : Style.hover).setFill()
     NSBezierPath(roundedRect: box, xRadius: Style.radius, yRadius: Style.radius).fill()
   }
 
@@ -576,6 +577,8 @@ final class TabView: BarView {
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : (isNarrow ? nil : close.hitTest(convert(point, from: superview))) ?? self }
   private func isOnClose(_ event: NSEvent) -> Bool { close.frame.contains(convert(event.locationInWindow, from: nil)) }
   override func mouseDown(with event: NSEvent) {
+    let keys = event.modifierFlags.intersection([.shift, .command])
+    if !keys.isEmpty { strip?.pick(self, range: keys.contains(.shift)); return }
     strip?.press(self, event)
     if event.clickCount < 2 { wasJustSelected = !selected } // It gets wider then, so a double click could end on the close button
     close.pressed = isNarrow && !close.isHidden && !wasJustSelected && isOnClose(event)
@@ -591,6 +594,11 @@ final class TabView: BarView {
     guard close.pressed else { return }
     close.pressed = false
     if isOnClose(event) { onClose() }
+  }
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let menu = NSMenu(), count = strip?.together(with: self).count ?? 1
+    menu.addItem(ActionItem(count > 1 ? "Close \(count) Tabs" : "Close Tab") { [weak self] in self?.onClose() })
+    return menu
   }
   private var strip: TabStrip? { superview?.superview as? TabStrip }
   override func accessibilityPerformPress() -> Bool { onSelect(); return true }
@@ -724,6 +732,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
       oldValue.filter { !tabs.contains($0) }.forEach { $0.removeFromSuperview() }
       tabs.filter { $0.superview !== row }.forEach(row.addSubview)
       if let held, !tabs.contains(held.tab) { self.held = nil } // It closed while it was dragged
+      if picked.allSatisfy(\.selected) { unpick() }
       needsLayout = true
     }
   }
@@ -796,6 +805,7 @@ final class TabStrip: BarView, NSTextFieldDelegate {
   }
 
   func controlTextDidChange(_ notification: Notification) {
+    unpick() // Or one that is no longer listed could be closed with the others
     needsLayout = true
     layoutSubtreeIfNeeded()
     scroll(to: 0)
@@ -813,6 +823,30 @@ final class TabStrip: BarView, NSTextFieldDelegate {
     }
     return true
   }
+
+  // MARK: Several tabs at once
+
+  private var picked: [TabView] { tabs.filter(\.picked) }
+
+  /// Shift+click picks all from the selected tab to this one, and Cmd+click adds or leaves out this one. The selected tab stays in front, so a page that is about to be closed doesn't load first.
+  fileprivate func pick(_ tab: TabView, range: Bool) {
+    drop()
+    let listed = listed, selected = listed.firstIndex(where: \.selected)
+    guard let to = listed.firstIndex(of: tab) else { return }
+    if range {
+      let from = selected ?? to
+      unpick()
+      listed[min(from, to)...max(from, to)].forEach { $0.picked = true }
+    } else if !tab.selected {
+      tab.picked.toggle()
+      if let selected { listed[selected].picked = true }
+    }
+    if picked.allSatisfy(\.selected) { unpick() }
+  }
+  func unpick() { tabs.forEach { $0.picked = false } }
+
+  /// What closes when this one is closed.
+  func together(with tab: TabView) -> [TabView] { tab.picked ? picked : [tab] }
 
   // Lengths and places are along the row, so from the top down when the tabs are at a side.
   private var isSide: Bool { position.isSide }

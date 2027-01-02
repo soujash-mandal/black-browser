@@ -22,7 +22,9 @@ It starts empty. Type a web address, such as `example.com`, or words to search f
 | Cmd+T | New tab |
 | Cmd+click or middle click | Open a link, or the video of a card, in a new tab behind this one |
 | Cmd+Shift+click | The same, and go to the new tab |
-| Cmd+W | Close tab |
+| Cmd+W | Close tab, or all the selected ones |
+| Shift+click on a tab | Select all tabs from the current one to that one. Close one of them, or right-click it, to close them all |
+| Cmd+click on a tab | Add it to the selected ones, or leave it out |
 | Cmd+Option+Right and Cmd+Option+Left, or Ctrl+Tab and Ctrl+Shift+Tab | Next and previous tab |
 | Cmd+1 to Cmd+8 | Go to that tab, Cmd+9 to the last one |
 | Cmd+Shift+H | Home |
